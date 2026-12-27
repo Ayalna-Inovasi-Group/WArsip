@@ -11,12 +11,13 @@ import { PageHeader } from '../components/ui/PageHeader';
 import { Pagination } from '../components/ui/Pagination';
 import { Skeleton } from '../components/ui/Skeleton';
 import { useLiveRefresh } from '../context/RealtimeContext';
+import { uniqueCategoryOptions } from '../lib/categoryOptions';
 import { formatBytes, formatDate } from '../lib/format';
 import { useApiQuery, useDebouncedValue } from '../lib/useApi';
 import { useDirectory } from '../lib/useDirectory';
 
 const PAGE_SIZE = 18;
-const INITIAL_FILTERS = { search: '', companyId: '', categoryId: '', mediaType: 'media', sort: 'newest' };
+const INITIAL_FILTERS = { search: '', companyId: '', categoryName: '', mediaType: 'media', sort: 'newest' };
 
 export default function MediaPage() {
   const [filters, setFilters] = useState(INITIAL_FILTERS);
@@ -27,7 +28,7 @@ export default function MediaPage() {
 
   useEffect(() => {
     setPage(1);
-  }, [debouncedSearch, filters.companyId, filters.categoryId, filters.mediaType, filters.sort]);
+  }, [debouncedSearch, filters.companyId, filters.categoryName, filters.mediaType, filters.sort]);
 
   const queryString = useMemo(() => {
     const params = new URLSearchParams({
@@ -38,7 +39,8 @@ export default function MediaPage() {
     });
     if (debouncedSearch.trim()) params.set('search', debouncedSearch.trim());
     if (filters.companyId) params.set('companyId', filters.companyId);
-    if (filters.categoryId) params.set('categoryId', filters.categoryId);
+    // Filter memakai nama kategori → mencakup semua perusahaan yang diizinkan RBAC.
+    if (filters.categoryName) params.set('categoryName', filters.categoryName);
     return `/files?${params.toString()}`;
   }, [filters, page, debouncedSearch]);
 
@@ -49,11 +51,9 @@ export default function MediaPage() {
   const pagination = filesQuery.data?.pagination;
   const initialLoading = filesQuery.loading && !filesQuery.data;
   const fileDialogs = useFileDialogs({ onChanged: () => filesQuery.refresh({ silent: true }) });
+  // Nama kategori bisa sama di beberapa perusahaan → deduplikasi (case-insensitive, trim) + urut A–Z.
   const categoryOptions = useMemo(
-    () =>
-      directory.categories.filter(
-        (category) => !filters.companyId || String(category.companyId) === String(filters.companyId),
-      ),
+    () => uniqueCategoryOptions(directory.categories, filters.companyId),
     [directory.categories, filters.companyId],
   );
 
@@ -104,20 +104,20 @@ export default function MediaPage() {
             companies={directory.companies}
             value={filters.companyId}
             onChange={(value) =>
-              setFilters((current) => ({ ...current, companyId: value, categoryId: '' }))
+              setFilters((current) => ({ ...current, companyId: value, categoryName: '' }))
             }
             label="Perusahaan"
             className="w-[190px]"
           />
           <Select
-            value={filters.categoryId}
-            onChange={(event) => setFilters((current) => ({ ...current, categoryId: event.target.value }))}
+            value={filters.categoryName}
+            onChange={(event) => setFilters((current) => ({ ...current, categoryName: event.target.value }))}
             className="w-[170px]"
             aria-label="Kategori"
           >
             <option value="">Semua kategori</option>
             {categoryOptions.map((category) => (
-              <option key={category.id} value={category.id}>
+              <option key={category.key} value={category.name}>
                 {category.name}
               </option>
             ))}

@@ -16,6 +16,7 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { apiError } from '../lib/api';
+import { APP_VERSION } from '../lib/version';
 import { LogoMark } from '../components/layout/LogoMark';
 import { Button } from '../components/ui/Button';
 import { Input } from '../components/ui/Field';
@@ -190,7 +191,7 @@ export default function LoginPage() {
           </div>
 
           <p className="mt-8 text-center font-mono text-[9px] uppercase tracking-[0.2em] text-faint">
-            WArsip · localhost first · v1.0
+            WArsip · localhost first · v{APP_VERSION}
           </p>
         </div>
       </section>

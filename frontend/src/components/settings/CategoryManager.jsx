@@ -1,7 +1,20 @@
 import { useEffect, useMemo, useState } from 'react';
-import { FolderPlus, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react';
+import {
+  ChevronDown,
+  ChevronRight,
+  ChevronsDown,
+  ChevronsUp,
+  FolderPlus,
+  Pencil,
+  Plus,
+  RefreshCw,
+  Search,
+  Trash2,
+  X,
+} from 'lucide-react';
 import { useToast } from '../../context/ToastContext';
 import { api, apiError } from '../../lib/api';
+import { buildFolderTree, buildVisibleFolderIds, flattenFolderRows } from '../../lib/folderTree';
 import { formatBytes, formatNumber } from '../../lib/format';
 import { useDirectory } from '../../lib/useDirectory';
 import { cn } from '../../lib/cn';
@@ -10,6 +23,7 @@ import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { EmptyState } from '../ui/EmptyState';
 import { Input, Select, Textarea } from '../ui/Field';
 import { Modal } from '../ui/Modal';
+
 
 export function CategoryManager() {
   const toast = useToast();
@@ -35,6 +49,10 @@ export function CategoryManager() {
 
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleting, setDeleting] = useState(false);
+
+  // Pohon folder: default tertutup (hanya level 1) + pencarian cepat nama folder.
+  const [expandedFolders, setExpandedFolders] = useState(() => new Set());
+  const [folderQuery, setFolderQuery] = useState('');
 
   useEffect(() => {
     if (!companies.length) {
@@ -74,6 +92,32 @@ export function CategoryManager() {
         .sort((a, b) => a.path.localeCompare(b.path, 'id')),
     [folders, selectedCategoryId],
   );
+
+  const folderTree = useMemo(() => buildFolderTree(categoryFolders), [categoryFolders]);
+  const visibleFolderIds = useMemo(
+    () => buildVisibleFolderIds(categoryFolders, folderQuery),
+    [categoryFolders, folderQuery],
+  );
+  const folderRows = useMemo(
+    () => flattenFolderRows(folderTree, { expanded: expandedFolders, visibleIds: visibleFolderIds }),
+    [folderTree, expandedFolders, visibleFolderIds],
+  );
+
+  // Ganti kategori → kembali ke kondisi default tertutup tanpa kata kunci.
+  useEffect(() => {
+    setExpandedFolders(new Set());
+    setFolderQuery('');
+  }, [selectedCategoryId]);
+
+  const toggleFolder = (folderId) =>
+    setExpandedFolders((current) => {
+      const next = new Set(current);
+      if (next.has(folderId)) next.delete(folderId);
+      else next.add(folderId);
+      return next;
+    });
+  const collapseAllFolders = () => setExpandedFolders(new Set());
+  const expandFirstLevelFolders = () => setExpandedFolders(new Set(folderTree.map((node) => node.id)));
 
   const submitCategory = async () => {
     if (!selectedCompanyId) {
@@ -227,8 +271,8 @@ export function CategoryManager() {
           ) : null}
         </div>
 
-        <div className="mt-4 grid gap-4 lg:grid-cols-[290px_1fr]">
-          <div className="rounded-field border border-line bg-surface-muted/30 p-3">
+        <div className="mt-4 grid items-start gap-4 lg:grid-cols-[290px_1fr]">
+          <div className="self-start rounded-field border border-line bg-surface-muted/30 p-3 lg:sticky lg:top-6">
             <p className="mb-2 font-mono text-[9px] uppercase tracking-[0.16em] text-faint">
               Kategori ({companyCategories.length})
             </p>
@@ -348,9 +392,44 @@ export function CategoryManager() {
               </div>
 
               <div className="mt-3">
-                <p className="mb-2 font-mono text-[9px] uppercase tracking-[0.16em] text-faint">
-                  Folder ({categoryFolders.length})
-                </p>
+                <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                  <p className="font-mono text-[9px] uppercase tracking-[0.16em] text-faint">
+                    Folder ({categoryFolders.length})
+                  </p>
+                  {categoryFolders.length > 0 ? (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <div className="relative">
+                        <Search
+                          size={13}
+                          className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-faint"
+                        />
+                        <input
+                          value={folderQuery}
+                          onChange={(event) => setFolderQuery(event.target.value)}
+                          placeholder="Cari folder…"
+                          aria-label="Cari folder"
+                          className="h-8 w-[180px] rounded-field border border-line bg-surface pl-8 pr-7 text-[11px] text-ink placeholder:text-faint focus:border-accent focus:outline-none"
+                        />
+                        {folderQuery ? (
+                          <button
+                            type="button"
+                            onClick={() => setFolderQuery('')}
+                            className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-faint transition-colors hover:text-ink"
+                            aria-label="Hapus pencarian folder"
+                          >
+                            <X size={12} />
+                          </button>
+                        ) : null}
+                      </div>
+                      <Button variant="secondary" size="sm" icon={ChevronsUp} onClick={collapseAllFolders}>
+                        Tutup semua
+                      </Button>
+                      <Button variant="secondary" size="sm" icon={ChevronsDown} onClick={expandFirstLevelFolders}>
+                        Buka level 1
+                      </Button>
+                    </div>
+                  ) : null}
+                </div>
                 {categoryFolders.length === 0 ? (
                   <EmptyState
                     compact
@@ -358,39 +437,80 @@ export function CategoryManager() {
                     title="Belum ada folder"
                     description="Buat folder pertama di kategori ini untuk mulai menyusun arsip."
                   />
+                ) : folderRows.length === 0 ? (
+                  <EmptyState
+                    compact
+                    icon={Search}
+                    title="Folder tidak ditemukan"
+                    description={`Tidak ada folder yang cocok dengan “${folderQuery.trim()}”. Coba kata kunci lain.`}
+                    action={
+                      <Button variant="secondary" size="sm" icon={X} onClick={() => setFolderQuery('')}>
+                        Hapus pencarian
+                      </Button>
+                    }
+                  />
                 ) : (
-                  <ul className="divide-y divide-line/70 rounded-field border border-line">
-                    {categoryFolders.map((folder) => (
-                      <li
-                        key={folder.id}
-                        className="flex items-center gap-2 px-3 py-2"
-                        style={{ paddingLeft: 12 + Math.max(0, folder.depth - 1) * 16 }}
-                      >
-                        <span className="font-tree text-[11px] text-tree">└──</span>
-                        <div className="min-w-0 flex-1">
-                          <p className="truncate font-mono text-[11.5px] text-ink-soft">{folder.name}</p>
-                          <p className="truncate font-mono text-[9px] text-faint">{folder.path}</p>
-                        </div>
-                        <button
-                          type="button"
-                          title="Ganti nama folder"
-                          onClick={() => openRename({ type: 'folder', id: folder.id, name: folder.name })}
-                          className="rounded p-1.5 text-faint transition-colors hover:bg-surface-muted hover:text-ink"
+                  <div className="max-h-[calc(100vh-300px)] min-h-[420px] overflow-y-auto overflow-x-auto rounded-field border border-line">
+                    <ul className="divide-y divide-line/70">
+                      {folderRows.map(({ folder, depth, hasChildren, isOpen }) => (
+                        <li
+                          key={folder.id}
+                          className="flex items-center gap-2 py-2 pr-3 transition-colors hover:bg-surface-muted/60"
+                          style={{ paddingLeft: 10 + depth * 16 }}
                         >
-                          <Pencil size={12} />
-                        </button>
-                        <button
-                          type="button"
-                          title="Hapus folder"
-                          onClick={() => setDeleteTarget({ ...folder, type: 'folder' })}
-                          className="rounded p-1.5 text-faint transition-colors hover:bg-danger-soft hover:text-danger"
-                        >
-                          <Trash2 size={12} />
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
+                          {hasChildren ? (
+                            <button
+                              type="button"
+                              onClick={() => toggleFolder(folder.id)}
+                              aria-expanded={isOpen}
+                              aria-label={`${isOpen ? 'Tutup' : 'Buka'} subfolder ${folder.name}`}
+                              className="shrink-0 rounded p-0.5 text-faint transition-colors hover:bg-surface hover:text-ink"
+                            >
+                              {isOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                            </button>
+                          ) : (
+                            <span className="shrink-0 font-tree text-[11px] leading-none text-tree">└──</span>
+                          )}
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate font-mono text-[11.5px] text-ink-soft">{folder.name}</p>
+                            <p className="truncate font-mono text-[9px] text-faint">{folder.path}</p>
+                          </div>
+                          {hasChildren ? (
+                            <span
+                              title={`${folder.children.length} subfolder`}
+                              className="shrink-0 rounded-full border border-line bg-surface px-1.5 py-0.5 font-mono text-[9px] text-faint"
+                            >
+                              {formatNumber(folder.children.length)}
+                            </span>
+                          ) : null}
+                          <button
+                            type="button"
+                            title="Ganti nama folder"
+                            onClick={() => openRename({ type: 'folder', id: folder.id, name: folder.name })}
+                            className="shrink-0 rounded p-1.5 text-faint transition-colors hover:bg-surface-muted hover:text-ink"
+                          >
+                            <Pencil size={12} />
+                          </button>
+                          <button
+                            type="button"
+                            title="Hapus folder"
+                            onClick={() => setDeleteTarget({ ...folder, type: 'folder' })}
+                            className="shrink-0 rounded p-1.5 text-faint transition-colors hover:bg-danger-soft hover:text-danger"
+                          >
+                            <Trash2 size={12} />
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
                 )}
+                {folderRows.length > 0 ? (
+                  <p className="mt-1.5 text-[10px] leading-relaxed text-faint">
+                    {folderQuery.trim()
+                      ? `${folderRows.length} dari ${categoryFolders.length} folder cocok — klik tanda › untuk membuka subfolder.`
+                      : `${folderRows.length} dari ${categoryFolders.length} folder tampil — klik tanda › untuk membuka subfolder.`}
+                  </p>
+                ) : null}
               </div>
             </div>
           ) : (

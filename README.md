@@ -677,7 +677,7 @@ WArsip is also available as a native desktop app (Electron) for **macOS (`.dmg`)
 
 ### Download
 
-1. Open the **[GitHub Releases](https://github.com/alifibn/WArsip/releases)** page and pick the latest release (currently **`v1.1.3`**).
+1. Open the **[GitHub Releases](https://github.com/alifibn/WArsip/releases)** page and pick the latest release (currently **`v1.1.4`**).
 2. Download the installer for your platform:
    - macOS (Apple Silicon / Intel): `WArsip-<version>-mac-arm64.dmg` or `WArsip-<version>-mac-x64.dmg`
    - Windows (x64): `WArsip-Setup-<version>.exe`
@@ -722,7 +722,7 @@ npm run desktop:build:mac    # → release/*.dmg
 npm run desktop:build:win    # → release/*.exe (run on Windows)
 ```
 
-Releases are automated: pushing a version tag (`v1.0.0`, `v1.1.3`, …) triggers `.github/workflows/release-desktop.yml`, which builds both platforms (`macos-15` for `.dmg`, `windows-latest` for `.exe`) in parallel and uploads every installer to a **single GitHub Release** page.
+Releases are automated: pushing a version tag (`v1.0.0`, `v1.1.4`, …) triggers `.github/workflows/release-desktop.yml`, which builds both platforms (`macos-15` for `.dmg`, `windows-latest` for `.exe`) in parallel and uploads every installer to a **single GitHub Release** page.
 
 ---
 

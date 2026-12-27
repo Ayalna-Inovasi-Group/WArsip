@@ -5,11 +5,17 @@ import { cn } from '../../lib/cn';
 const FIELD_BASE =
   'w-full rounded-field border bg-surface text-sm text-ink placeholder:text-faint transition-colors focus:border-accent focus:outline-none disabled:cursor-not-allowed disabled:opacity-60';
 
-function FieldShell({ id, label, hint, error, children, className }) {
+function FieldShell({ id, label, hint, error, children, className, labelClassName }) {
   return (
     <div className={cn('space-y-1.5', className)}>
       {label ? (
-        <label htmlFor={id} className="flex items-baseline justify-between gap-3 text-xs font-medium text-ink-soft">
+        <label
+          htmlFor={id}
+          className={cn(
+            'flex items-baseline justify-between gap-3 text-xs font-medium text-ink-soft',
+            labelClassName,
+          )}
+        >
           <span>{label}</span>
           {hint ? <span className="text-[11px] font-normal text-faint">{hint}</span> : null}
         </label>
@@ -20,12 +26,30 @@ function FieldShell({ id, label, hint, error, children, className }) {
   );
 }
 
-export function Input({ label, hint, error, icon: Icon, className, containerClassName, id, ...props }) {
+export function Input({
+  label,
+  hint,
+  error,
+  icon: Icon,
+  trailing,
+  className,
+  containerClassName,
+  labelClassName,
+  id,
+  ...props
+}) {
   const generatedId = useId();
   const inputId = id || generatedId;
   return (
-    <FieldShell id={inputId} label={label} hint={hint} error={error} className={containerClassName}>
-      <div className="relative">
+    <FieldShell
+      id={inputId}
+      label={label}
+      hint={hint}
+      error={error}
+      className={containerClassName}
+      labelClassName={labelClassName}
+    >
+      <div className="relative w-full">
         {Icon ? (
           <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-faint">
             <Icon size={15} />
@@ -33,9 +57,20 @@ export function Input({ label, hint, error, icon: Icon, className, containerClas
         ) : null}
         <input
           id={inputId}
-          className={cn(FIELD_BASE, 'h-10 px-3', Icon && 'pl-9', error ? 'border-danger' : 'border-line', className)}
+          className={cn(
+            FIELD_BASE,
+            'h-10 px-3',
+            Icon && 'pl-9',
+            trailing && 'pr-10',
+            error ? 'border-danger' : 'border-line',
+            className,
+          )}
           {...props}
         />
+        {/* Aksi tambahan (mis. tombol tampilkan password) — tepat di tengah vertikal input. */}
+        {trailing ? (
+          <span className="absolute right-3 top-1/2 flex -translate-y-1/2 items-center">{trailing}</span>
+        ) : null}
       </div>
     </FieldShell>
   );

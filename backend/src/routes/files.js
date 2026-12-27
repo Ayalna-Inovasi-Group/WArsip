@@ -106,6 +106,7 @@ export default async function fileRoutes(fastify) {
     const kind = optionalString(q.kind, { maxLength: 20 });
     const companyId = q.companyId ? toInt(q.companyId, { min: 1, label: 'Perusahaan' }) : null;
     const categoryId = q.categoryId ? toInt(q.categoryId, { min: 1, label: 'Kategori' }) : null;
+    const categoryName = optionalString(q.categoryName, { maxLength: 120 });
     if (companyId) assertCompanyAccess(scope, companyId);
     const folderFilter =
       q.folderId === 'root' ? 'root' : q.folderId ? toInt(q.folderId, { min: 1, label: 'Folder' }) : null;
@@ -137,6 +138,12 @@ export default async function fileRoutes(fastify) {
     if (categoryId) {
       where.push('f.category_id = ?');
       params.push(categoryId);
+    }
+    // Filter berdasarkan NAMA kategori (case-insensitive, trim) — dipakai dropdown
+    // "Semua kategori" yang sudah dideduplikasi lintas perusahaan.
+    if (categoryName) {
+      where.push('f.category_id IN (SELECT id FROM categories WHERE LOWER(TRIM(name)) = ?)');
+      params.push(categoryName.toLowerCase());
     }
     if (folderFilter === 'root') where.push('f.folder_id IS NULL');
     else if (folderFilter) {

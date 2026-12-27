@@ -11,12 +11,25 @@ export function SecurityPanel() {
   const toast = useToast();
   const { admin, displayName, isAdmin } = useAuth();
   const [form, setForm] = useState({ currentPassword: '', newPassword: '', confirmPassword: '' });
-  const [visible, setVisible] = useState({ current: false, next: false });
+  const [visible, setVisible] = useState({ current: false, next: false, confirm: false });
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const [updatedAt, setUpdatedAt] = useState(null);
 
   const update = (key, value) => setForm((current) => ({ ...current, [key]: value }));
+  const toggleVisible = (key) => setVisible((current) => ({ ...current, [key]: !current[key] }));
+
+  /** Tombol tampilkan/sembunyikan password — selalu berada di dalam kotak input. */
+  const eyeToggle = (key, ariaLabel) => (
+    <button
+      type="button"
+      onClick={() => toggleVisible(key)}
+      className="rounded-md p-1 text-faint transition-colors hover:text-ink"
+      aria-label={ariaLabel}
+    >
+      {visible[key] ? <EyeOff size={15} /> : <Eye size={15} />}
+    </button>
+  );
 
   const submit = async (event) => {
     event.preventDefault();
@@ -74,54 +87,40 @@ export function SecurityPanel() {
         </div>
       </div>
 
-      <form onSubmit={submit} className="mt-4 space-y-3">
-        <div className="relative">
-          <Input
-            label="Password saat ini"
-            icon={KeyRound}
-            type={visible.current ? 'text' : 'password'}
-            value={form.currentPassword}
-            onChange={(event) => update('currentPassword', event.target.value)}
-            autoComplete="current-password"
-            placeholder="••••••••"
-          />
-          <button
-            type="button"
-            onClick={() => setVisible((current) => ({ ...current, current: !current.current }))}
-            className="absolute right-2 top-[27px] rounded-md p-1.5 text-faint transition-colors hover:text-ink"
-            aria-label="Tampilkan atau sembunyikan password saat ini"
-          >
-            {visible.current ? <EyeOff size={15} /> : <Eye size={15} />}
-          </button>
-        </div>
+      <form onSubmit={submit} className="mt-4 space-y-4">
+        <Input
+          label="Password saat ini"
+          labelClassName="whitespace-nowrap"
+          icon={KeyRound}
+          type={visible.current ? 'text' : 'password'}
+          value={form.currentPassword}
+          onChange={(event) => update('currentPassword', event.target.value)}
+          autoComplete="current-password"
+          placeholder="••••••••"
+          trailing={eyeToggle('current', 'Tampilkan atau sembunyikan password saat ini')}
+        />
 
-        <div className="grid gap-3 sm:grid-cols-2">
-          <div className="relative">
-            <Input
-              label="Password baru"
-              hint="Min. 8 karakter"
-              type={visible.next ? 'text' : 'password'}
-              value={form.newPassword}
-              onChange={(event) => update('newPassword', event.target.value)}
-              autoComplete="new-password"
-              placeholder="••••••••"
-            />
-            <button
-              type="button"
-              onClick={() => setVisible((current) => ({ ...current, next: !current.next }))}
-              className="absolute right-2 top-[27px] rounded-md p-1.5 text-faint transition-colors hover:text-ink"
-              aria-label="Tampilkan atau sembunyikan password baru"
-            >
-              {visible.next ? <EyeOff size={15} /> : <Eye size={15} />}
-            </button>
-          </div>
+        {/* items-start + label satu baris → tinggi input kiri & kanan selalu sejajar. */}
+        <div className="grid grid-cols-1 items-start gap-4 md:grid-cols-2">
+          <Input
+            label="Password baru"
+            labelClassName="whitespace-nowrap"
+            type={visible.next ? 'text' : 'password'}
+            value={form.newPassword}
+            onChange={(event) => update('newPassword', event.target.value)}
+            autoComplete="new-password"
+            placeholder="••••••••"
+            trailing={eyeToggle('next', 'Tampilkan atau sembunyikan password baru')}
+          />
           <Input
             label="Konfirmasi password baru"
-            type={visible.next ? 'text' : 'password'}
+            labelClassName="whitespace-nowrap"
+            type={visible.confirm ? 'text' : 'password'}
             value={form.confirmPassword}
             onChange={(event) => update('confirmPassword', event.target.value)}
             autoComplete="new-password"
             placeholder="••••••••"
+            trailing={eyeToggle('confirm', 'Tampilkan atau sembunyikan konfirmasi password baru')}
             error={
               form.confirmPassword && form.confirmPassword !== form.newPassword
                 ? 'Konfirmasi belum cocok.'

@@ -10,12 +10,13 @@ import { PageHeader } from '../components/ui/PageHeader';
 import { Pagination } from '../components/ui/Pagination';
 import { Skeleton } from '../components/ui/Skeleton';
 import { useLiveRefresh } from '../context/RealtimeContext';
+import { uniqueCategoryOptions } from '../lib/categoryOptions';
 import { formatBytes } from '../lib/format';
 import { useApiQuery, useDebouncedValue } from '../lib/useApi';
 import { useDirectory } from '../lib/useDirectory';
 
 const PAGE_SIZE = 12;
-const INITIAL_FILTERS = { search: '', companyId: '', categoryId: '', extension: '', from: '', to: '', sort: 'newest' };
+const INITIAL_FILTERS = { search: '', companyId: '', categoryName: '', extension: '', from: '', to: '', sort: 'newest' };
 
 
 export default function DocumentsPage() {
@@ -32,7 +33,15 @@ export default function DocumentsPage() {
 
   useEffect(() => {
     setPage(1);
-  }, [debouncedSearch, filters.companyId, filters.categoryId, filters.extension, filters.from, filters.to, filters.sort]);
+  }, [
+    debouncedSearch,
+    filters.companyId,
+    filters.categoryName,
+    filters.extension,
+    filters.from,
+    filters.to,
+    filters.sort,
+  ]);
 
   const queryString = useMemo(() => {
     const params = new URLSearchParams({
@@ -43,7 +52,8 @@ export default function DocumentsPage() {
     });
     if (debouncedSearch.trim()) params.set('search', debouncedSearch.trim());
     if (filters.companyId) params.set('companyId', filters.companyId);
-    if (filters.categoryId) params.set('categoryId', filters.categoryId);
+    // Filter memakai nama kategori → mencakup semua perusahaan yang diizinkan RBAC.
+    if (filters.categoryName) params.set('categoryName', filters.categoryName);
     if (filters.extension) params.set('extension', filters.extension);
     if (filters.from) params.set('from', filters.from);
     if (filters.to) params.set('to', filters.to);
@@ -57,14 +67,12 @@ export default function DocumentsPage() {
   const files = filesQuery.data?.files ?? [];
   const pagination = filesQuery.data?.pagination;
   const initialLoading = filesQuery.loading && !filesQuery.data;
-  const activeFilters = [filters.companyId, filters.categoryId, filters.extension, filters.from, filters.to].filter(
+  const activeFilters = [filters.companyId, filters.categoryName, filters.extension, filters.from, filters.to].filter(
     Boolean,
   ).length;
+  // Nama kategori bisa sama di beberapa perusahaan → deduplikasi (case-insensitive, trim) + urut A–Z.
   const categoryOptions = useMemo(
-    () =>
-      directory.categories.filter(
-        (category) => !filters.companyId || String(category.companyId) === String(filters.companyId),
-      ),
+    () => uniqueCategoryOptions(directory.categories, filters.companyId),
     [directory.categories, filters.companyId],
   );
 
@@ -148,19 +156,19 @@ export default function DocumentsPage() {
               companies={directory.companies}
               value={filters.companyId}
               onChange={(value) =>
-                setFilters((current) => ({ ...current, companyId: value, categoryId: '' }))
+                setFilters((current) => ({ ...current, companyId: value, categoryName: '' }))
               }
               label="Perusahaan"
               showLabel
             />
             <Select
               label="Kategori"
-              value={filters.categoryId}
-              onChange={(event) => updateFilter('categoryId', event.target.value)}
+              value={filters.categoryName}
+              onChange={(event) => updateFilter('categoryName', event.target.value)}
             >
               <option value="">Semua kategori</option>
               {categoryOptions.map((category) => (
-                <option key={category.id} value={category.id}>
+                <option key={category.key} value={category.name}>
                   {category.name} ({category.fileCount})
                 </option>
               ))}
