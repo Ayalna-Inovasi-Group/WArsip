@@ -45,10 +45,17 @@ jobs:
         include:
           - platform: macos
             label: macOS installer (.dmg)
-            os: macos-15
+            # GitHub-hosted macOS runners are NOT available for this personal
+            # account: every run stayed queued until GitHub cancelled it after
+            # ~15 minutes (verified for macos-13/14/15/26/latest, while
+            # ubuntu-latest started instantly). The macOS job therefore runs on
+            # the repository's self-hosted macOS runner (label `warsip-macos`).
+            # Once a hosted macOS runner is available (payment method / billing
+            # enabled), switch this back to `os: macos-15`.
+            os: [self-hosted, macOS, warsip-macos]
             # --x64 + --arm64 must be passed explicitly: without the arch flags the
-            # electron-builder CLI only builds the host arch (arm64 on the macOS
-            # runner), so mac.target in electron-builder.yml would be ignored.
+            # electron-builder CLI only builds the host arch (arm64 on Apple
+            # Silicon), so mac.target in electron-builder.yml would be ignored.
             builder_args: --mac dmg --x64 --arm64
             file_globs: "release/*.dmg release/*.dmg.blockmap"
             artifact_name: WArsip-macos-dmg
@@ -165,6 +172,9 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           set -eo pipefail
+          # Self-hosted macOS runners start with a minimal PATH — make sure the
+          # GitHub CLI (Homebrew) is reachable before using `gh release`.
+          export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
           if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
             echo "Release $RELEASE_TAG already exists — skipping creation."
             exit 0
