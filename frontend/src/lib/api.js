@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { invalidateCache } from './apiCache';
 
 export const API_BASE = import.meta.env.VITE_API_BASE_URL || '/api';
 
@@ -9,7 +10,13 @@ export const api = axios.create({
 });
 
 api.interceptors.response.use(
-  (response) => response,
+  (response) => {
+    // Setiap operasi tulis membuang cache GET → data tetap segar tanpa
+    // harus mematikan cache sama sekali.
+    const method = String(response?.config?.method || 'get').toLowerCase();
+    if (method !== 'get') invalidateCache();
+    return response;
+  },
   (error) => {
     const status = error?.response?.status;
     const isLoginCall = String(error?.config?.url || '').includes('/auth/login');

@@ -1,14 +1,16 @@
+import { memo } from 'react';
 import { NavLink } from 'react-router-dom';
 import { LogOut, PanelLeftClose, PanelLeftOpen, X } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useRealtime } from '../../context/RealtimeContext';
 import { NAV_SECTIONS } from '../../lib/navigation';
 import { initials, isWhatsAppBusy, whatsappTone } from '../../lib/format';
+import { prefetchRoute } from '../../lib/routePrefetch';
 import { cn } from '../../lib/cn';
 import { LogoMark } from './LogoMark';
 import { StatusDot } from '../ui/StatusDot';
 
-export function Sidebar({ collapsed, onToggleCollapse, mobileOpen, onCloseMobile }) {
+function SidebarComponent({ collapsed, onToggleCollapse, mobileOpen, onCloseMobile }) {
   const { admin, isAdmin, displayName, logout } = useAuth();
   const { whatsapp } = useRealtime();
 
@@ -77,6 +79,9 @@ export function Sidebar({ collapsed, onToggleCollapse, mobileOpen, onCloseMobile
                       to={item.to}
                       end={item.end}
                       title={item.label}
+                      onMouseEnter={() => prefetchRoute(item.to)}
+                      onFocus={() => prefetchRoute(item.to)}
+                      onTouchStart={() => prefetchRoute(item.to)}
                       className={({ isActive }) =>
                         cn(
                           'group relative flex h-10 items-center gap-2.5 rounded-field px-2.5 text-[13px] font-medium transition-colors',
@@ -152,3 +157,9 @@ export function Sidebar({ collapsed, onToggleCollapse, mobileOpen, onCloseMobile
     </>
   );
 }
+
+/**
+ * Sidebar hanya bergantung pada status ringan (collapsed/mobile + status WA),
+ * jadi di-memo agar tidak ikut render ulang setiap halaman berpindah.
+ */
+export const Sidebar = memo(SidebarComponent);

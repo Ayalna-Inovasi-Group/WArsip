@@ -4,6 +4,7 @@ import { assertCompanyAccess, getRequestScope } from '../services/accessControlS
 import { serializeFile } from '../services/fileService.js';
 import { loadDirectoryIndex } from '../services/folderService.js';
 import { getWhatsAppStatus } from '../services/whatsapp/waManager.js';
+import { cachedQuery } from '../services/queryCache.js';
 import { toInt } from '../utils/validate.js';
 
 const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
@@ -74,6 +75,15 @@ export default async function dashboardRoutes(fastify) {
           : { sql: `AND f.company_id IN (${placeholders})`, params: allowedIds }
         : { sql: '', params: [] };
 
+    const scopeKey = companyId
+      ? `c${companyId}`
+      : allowedIds
+        ? `a${allowedIds.join('-') || 'none'}`
+        : 'all';
+
+    // Agregat dashboard (7 query) di-cache beberapa detik; cache otomatis
+    // dibuang setiap ada operasi tulis (upload/hapus/ubah data).
+    const payload = await cachedQuery(`dashboard:${scopeKey}`, async () => {
     const [totals, folderTotal, categoryAgg, growthRows, recentRows, activities, bySourceRows, index] =
       await Promise.all([
         queryOne(
@@ -156,6 +166,15 @@ export default async function dashboardRoutes(fastify) {
       recentFiles: recentRows.map((row) => serializeFile(row, index)),
       recentActivities: activities,
       scope: { companyId, folders: folders.length },
+    };
+    });
+
+    // Status WhatsApp selalu real-time (in-memory), tidak ikut di-cache.
+    const whatsapp = getWhatsAppStatus();
+    return {
+      ...payload,
+      whatsapp,
+      stats: { ...payload.stats, whatsappStatus: whatsapp.status },
     };
   });
 }

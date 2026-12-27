@@ -10,7 +10,19 @@ Frontend `localhost:8888` · Backend `localhost:3333` · Python service `localho
 
 ## Latest Updates
 
-This release focuses on **multi-user security**: separating Admin and Regular User access, self-service account management through the profile menu, user management with a one-click-copy random password generator, and layered WhatsApp access control (multiple numbers per account + per-company whitelists).
+This release focuses on **instant menu navigation** — the desktop app (and the web dashboard) no longer re-downloads the whole archive every time you switch pages.
+
+| Improvement | Summary |
+|---|---|
+| **In-memory API cache (stale-while-revalidate)** | Reference data (companies, categories, folders, settings, profile) is served instantly from memory on the next visit and refreshed in the background only when stale. Every write (`POST/PUT/PATCH/DELETE`) invalidates the cache automatically, so data never goes stale. |
+| **Archive tree loads files on demand** | `GET /api/tree` no longer embeds all files: the tree payload dropped from **3.7 MB to 360 KB**, and a folder's files are fetched (max 100 per request) only when you expand it. Branch badges/counters are still exact because counts are aggregated in MySQL. |
+| **Backend query caching** | The directory index, company/category aggregates and dashboard totals are cached for a few seconds and invalidated on writes — cutting multiple MySQL round trips per request. |
+| **No more full-shell reload** | The page Suspense boundary moved inside the app shell, so switching pages keeps the sidebar and topbar mounted; route chunks are prefetched on hover and while the app is idle. |
+| **Cheaper rendering** | Memoized tree rows, document rows and sidebar, stable drag-and-drop objects, and `transition-all` replaced with specific transitions. |
+
+Measured on a 20 Mbps / 60 ms link against a production-sized dataset (8 companies · 44 categories · 832 folders · 8,706 files): the **Arsip** page went from ~2.1 s to ~0.4 s to become usable, and repeat visits now fire **0 API requests** instead of 7 (4.1 MB).
+
+### Multi-user security highlights
 
 | Feature | Summary |
 |---|---|
@@ -677,7 +689,7 @@ WArsip is also available as a native desktop app (Electron) for **macOS (`.dmg`)
 
 ### Download
 
-1. Open the **[GitHub Releases](https://github.com/ayalnagroup/WArsip/releases)** page and pick the latest release (currently **`v1.1.7`**).
+1. Open the **[GitHub Releases](https://github.com/ayalnagroup/WArsip/releases)** page and pick the latest release (currently **`v1.1.8`**).
 2. Download the installer for your platform:
    - macOS (Apple Silicon / Intel): `WArsip-<version>-mac-arm64.dmg` or `WArsip-<version>-mac-x64.dmg`
    - Windows (x64): `WArsip-Setup-<version>.exe`
@@ -724,10 +736,10 @@ Notes:
 
 The Electron app checks the **GitHub Releases API** (`/repos/ayalnagroup/WArsip/releases/latest`) to tell you when a newer installer has been published:
 
-- **When it runs**: once, 5 seconds after the app finishes loading, then every **6 hours** (nothing slows down startup). You can also trigger it any time from the native menu **Help → Check for Updates…**; if you are already up to date you get *"Anda sudah menggunakan versi terbaru (v1.1.7)"*.
-- **Version comparison**: the release `tag_name` (`v1.1.7` → `1.1.7`) is compared against `app.getVersion()` with proper **semver** rules (major/minor/patch + prerelease).
+- **When it runs**: once, 5 seconds after the app finishes loading, then every **6 hours** (nothing slows down startup). You can also trigger it any time from the native menu **Help → Check for Updates…**; if you are already up to date you get *"Anda sudah menggunakan versi terbaru (v1.1.8)"*.
+- **Version comparison**: the release `tag_name` (`v1.1.8` → `1.1.8`) is compared against `app.getVersion()` with proper **semver** rules (major/minor/patch + prerelease).
 - **Asset detection**: the installer matching your OS is picked from the release `assets` — `.dmg` for macOS (arm64/x64 aware) and `.exe` for Windows — and the release page (`html_url`) is used as a fallback when no asset matches.
-- **In-app modal (Neutral Elegance, Light/Dark, Lexend)**: title *"Pembaruan WArsip Tersedia"*, a `v1.1.6 → v1.1.7` version badge, a release-notes summary, the primary **Unduh Pembaruan** button (opens the installer link in your default browser via `shell.openExternal`) and the secondary **Nanti saja** button (stores the dismissed version in `sessionStorage`, so it will not nag again during the same session).
+- **In-app modal (Neutral Elegance, Light/Dark, Lexend)**: title *"Pembaruan WArsip Tersedia"*, a `v1.1.7 → v1.1.8` version badge, a release-notes summary, the primary **Unduh Pembaruan** button (opens the installer link in your default browser via `shell.openExternal`) and the secondary **Nanti saja** button (stores the dismissed version in `sessionStorage`, so it will not nag again during the same session).
 - **Offline / rate-limited**: automatic checks fail **silently** — no error dialogs, no interruption.
 - **macOS note**: if a security warning appears after installing, either run `xattr -cr /Applications/WArsip.app` or allow it in **System Settings → Privacy & Security → Security → Open Anyway**.
 
@@ -745,7 +757,7 @@ npm run desktop:build:win         # → release/*.exe (run on Windows)
 
 > **macOS build note:** if `~/Documents` or `~/Desktop` is synced to **iCloud Drive** (*Desktop & Documents Folders*), `codesign` fails with *"resource fork, Finder information, or similar detritus not allowed"* because macOS attaches File Provider metadata that `xattr -cr` cannot remove. Use `npm run desktop:build:mac:local` — it runs electron-builder in a temporary folder outside iCloud and copies the finished `.dmg` files into `release/` — or move the repository outside the synced folders. The macOS bundles are **ad-hoc signed** (`identity: "-"`, `hardenedRuntime: false`, `gatekeeperAssess: false`) and deep-signed again by the `afterSign` hook (`codesign --force --deep --sign -`).
 
-Releases are automated: pushing a version tag (`v1.0.0`, `v1.1.7`, …) triggers `.github/workflows/release-desktop.yml`, which builds both platforms (`macos-15` for `.dmg`, `windows-latest` for `.exe`) in parallel and uploads every installer to a **single GitHub Release** page. Release notes in this workflow are written in English so the notes shown inside the app update dialog stay consistent for every user.
+Releases are automated: pushing a version tag (`v1.0.0`, `v1.1.8`, …) triggers `.github/workflows/release-desktop.yml`, which builds both platforms (`macos-15` for `.dmg`, `windows-latest` for `.exe`) in parallel and uploads every installer to a **single GitHub Release** page. Release notes in this workflow are written in English so the notes shown inside the app update dialog stay consistent for every user.
 
 > **CI note:** the jobs are skipped instantly (*"The job was not started because your account is locked due to a billing issue"*) when the GitHub account owning the repository has an unresolved billing problem. Fix it under **GitHub → Settings → Billing and plans**; the repository itself being public does not lift an account-level lock.
 >

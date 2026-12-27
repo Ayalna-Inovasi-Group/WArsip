@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import { execute, query, queryOne, withTransaction } from '../db/pool.js';
+import { publishDirectoryMutation } from '../db/writeEvents.js';
 import { emitEvent } from '../realtime/socket.js';
 import { badRequest, conflict, notFound } from '../utils/errors.js';
 import { normalizeOrderPayload } from '../utils/order.js';
@@ -149,6 +150,8 @@ export async function reorderCompanies({ orderedIds, items, actor = 'admin' }) {
       await connection.execute('UPDATE companies SET sort_order = ? WHERE id = ?', [index + 1, ids[index]]);
     }
   });
+  // Transaksi memakai `connection.execute` → invalidasi cache dilakukan manual.
+  publishDirectoryMutation('companies');
 
   const byId = new Map(rows.map((row) => [row.id, row.name]));
   await logActivity({

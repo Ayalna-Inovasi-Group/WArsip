@@ -35,7 +35,7 @@ export function Button({
   ...props
 }) {
   const classes = cn(
-    'inline-flex select-none items-center justify-center font-medium transition-all duration-150 disabled:pointer-events-none disabled:opacity-45',
+    'inline-flex select-none items-center justify-center font-medium transition-colors duration-150 disabled:pointer-events-none disabled:opacity-45',
     VARIANTS[variant] || VARIANTS.primary,
     SIZES[size] || SIZES.md,
     loading && 'pointer-events-none opacity-80',

@@ -33,10 +33,23 @@ function serializeTreeFile(row) {
  */
 export async function getArchiveTree({ includeFiles = true, companyId = null, allowedCompanyIds = null } = {}) {
   const index = await loadDirectoryIndex();
-  const fileRows = await query(
-    `SELECT id, company_id, category_id, folder_id, display_name, extension, kind, size_bytes, thumbnail_file, created_at
-     FROM files ORDER BY display_name ASC`,
+
+  // Ringkasan jumlah & ukuran file per node dihitung di MySQL (GROUP BY) →
+  // hanya ±1 baris per folder, jauh lebih ringan daripada menarik seluruh baris
+  // `files` (8.700+ baris di produksi) hanya untuk menghitung total.
+  const statsRows = await query(
+    `SELECT company_id, category_id, folder_id, COUNT(*) AS file_count, COALESCE(SUM(size_bytes), 0) AS total_size
+       FROM files GROUP BY company_id, category_id, folder_id`,
   );
+
+  const statsByFolder = new Map();
+  const statsByCategoryRoot = new Map();
+  for (const row of statsRows) {
+    const stat = { count: Number(row.file_count || 0), size: Number(row.total_size || 0) };
+    if (row.folder_id) statsByFolder.set(Number(row.folder_id), stat);
+    else statsByCategoryRoot.set(Number(row.category_id), stat);
+  }
+  const emptyStat = { count: 0, size: 0 };
 
   const allowedSet =
     Array.isArray(allowedCompanyIds) ? new Set(allowedCompanyIds.map((id) => Number(id))) : null;
@@ -46,31 +59,42 @@ export async function getArchiveTree({ includeFiles = true, companyId = null, al
     return allowedSet.has(Number(id));
   };
 
+  // Daftar file lengkap HANYA diambil bila benar-benar diminta
+  // (`includeFiles=false` dipakai frontend: file dimuat per folder saat di-expand).
   const filesByFolder = new Map();
   const filesByCategoryRoot = new Map();
-  for (const row of fileRows) {
-    const item = serializeTreeFile(row);
-    if (row.folder_id) {
-      if (!filesByFolder.has(row.folder_id)) filesByFolder.set(row.folder_id, []);
-      filesByFolder.get(row.folder_id).push(item);
-    } else {
-      if (!filesByCategoryRoot.has(row.category_id)) filesByCategoryRoot.set(row.category_id, []);
-      filesByCategoryRoot.get(row.category_id).push(item);
+  if (includeFiles) {
+    const fileRows = await query(
+      `SELECT id, company_id, category_id, folder_id, display_name, extension, kind, size_bytes, thumbnail_file, created_at
+       FROM files ORDER BY display_name ASC`,
+    );
+    for (const row of fileRows) {
+      const item = serializeTreeFile(row);
+      if (row.folder_id) {
+        if (!filesByFolder.has(row.folder_id)) filesByFolder.set(row.folder_id, []);
+        filesByFolder.get(row.folder_id).push(item);
+      } else {
+        if (!filesByCategoryRoot.has(row.category_id)) filesByCategoryRoot.set(row.category_id, []);
+        filesByCategoryRoot.get(row.category_id).push(item);
+      }
     }
   }
 
   const buildFolderNode = (folder) => {
     const entry = index.getFolder(folder.id);
     const children = index.childFolders(folder.id).map(buildFolderNode);
-    const files = (filesByFolder.get(folder.id) || []).map((file) => ({
-      ...file,
-      companyId: entry.companyId,
-      folderPath: entry.path,
-      path: `${entry.path}/${file.name}`,
-    }));
-    const directSize = files.reduce((sum, item) => sum + item.sizeBytes, 0);
-    const fileCount = files.length + children.reduce((sum, child) => sum + child.fileCount, 0);
-    const totalSize = directSize + children.reduce((sum, child) => sum + child.totalSize, 0);
+    const files = filesByFolder.get(folder.id) || [];
+    const stat = statsByFolder.get(Number(folder.id)) || emptyStat;
+    const decoratedFiles = includeFiles
+      ? files.map((file) => ({
+          ...file,
+          companyId: entry.companyId,
+          folderPath: entry.path,
+          path: `${entry.path}/${file.name}`,
+        }))
+      : null;
+    const fileCount = stat.count + children.reduce((sum, child) => sum + child.fileCount, 0);
+    const totalSize = stat.size + children.reduce((sum, child) => sum + child.totalSize, 0);
     const node = {
       key: `folder:${folder.id}`,
       type: 'folder',
@@ -86,27 +110,30 @@ export async function getArchiveTree({ includeFiles = true, companyId = null, al
       path: entry.path,
       depth: entry.depth,
       childFolderCount: children.length,
-      directFileCount: files.length,
+      directFileCount: stat.count,
       fileCount,
       totalSize,
       createdAt: serializeDate(entry.createdAt),
       children,
     };
-    if (includeFiles) node.files = files;
+    if (includeFiles) node.files = decoratedFiles || [];
     return node;
   };
 
   const buildCategoryNode = (category, company) => {
     const children = index.rootChildren(category.id).map(buildFolderNode);
     const rootPath = `/${company.name}/${category.name}`;
-    const files = (filesByCategoryRoot.get(category.id) || []).map((file) => ({
-      ...file,
-      folderPath: rootPath,
-      path: `${rootPath}/${file.name}`,
-    }));
-    const directSize = files.reduce((sum, item) => sum + item.sizeBytes, 0);
-    const fileCount = files.length + children.reduce((sum, child) => sum + child.fileCount, 0);
-    const totalSize = directSize + children.reduce((sum, child) => sum + child.totalSize, 0);
+    const files = filesByCategoryRoot.get(category.id) || [];
+    const stat = statsByCategoryRoot.get(Number(category.id)) || emptyStat;
+    const decoratedFiles = includeFiles
+      ? files.map((file) => ({
+          ...file,
+          folderPath: rootPath,
+          path: `${rootPath}/${file.name}`,
+        }))
+      : null;
+    const fileCount = stat.count + children.reduce((sum, child) => sum + child.fileCount, 0);
+    const totalSize = stat.size + children.reduce((sum, child) => sum + child.totalSize, 0);
     const node = {
       key: `category:${category.id}`,
       type: 'category',
@@ -121,13 +148,13 @@ export async function getArchiveTree({ includeFiles = true, companyId = null, al
       description: category.description ?? null,
       path: rootPath,
       childFolderCount: children.length,
-      directFileCount: files.length,
+      directFileCount: stat.count,
       fileCount,
       totalSize,
       createdAt: serializeDate(category.createdAt),
       children,
     };
-    if (includeFiles) node.files = files;
+    if (includeFiles) node.files = decoratedFiles || [];
     return node;
   };
 

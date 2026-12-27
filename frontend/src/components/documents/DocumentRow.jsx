@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { Download, Eye, FolderInput, Pencil, Trash2 } from 'lucide-react';
 import { Badge } from '../ui/Badge';
 import { FileTypeBadge } from '../ui/FileIcon';
@@ -26,7 +27,7 @@ function IconAction({ icon: Icon, label, onClick, href, danger = false }) {
   );
 }
 
-export function DocumentRow({ file, onPreview, onRename, onMove, onDelete }) {
+function DocumentRowComponent({ file, onPreview, onRename, onMove, onDelete }) {
   return (
     <tr className="group border-b border-line/60 transition-colors last:border-0 hover:bg-surface-muted/40">
       <td className="px-4 py-3">
@@ -60,3 +61,6 @@ export function DocumentRow({ file, onPreview, onRename, onMove, onDelete }) {
     </tr>
   );
 }
+
+/** Baris tabel dokumen di-memo: pagination/filter tidak merender ulang baris yang sama. */
+export const DocumentRow = memo(DocumentRowComponent);

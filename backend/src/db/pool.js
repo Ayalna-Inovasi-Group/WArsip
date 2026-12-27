@@ -1,5 +1,6 @@
 import mysql from 'mysql2/promise';
 import { env } from '../config/env.js';
+import { DIRECTORY_TABLES, publishDataMutation, publishDirectoryMutation, writeTableOf } from './writeEvents.js';
 
 /**
  * Connection pool MySQL dengan prepared statement-friendly API.
@@ -36,6 +37,12 @@ export async function queryOne(sql, params = []) {
 /** INSERT/UPDATE/DELETE → ResultSetHeader (prepared statement) */
 export async function execute(sql, params = []) {
   const [result] = await pool.execute(sql, params);
+  // Operasi tulis → buang cache yang relevan (directory index / query agregat).
+  const table = writeTableOf(sql);
+  if (table) {
+    if (DIRECTORY_TABLES.has(table)) publishDirectoryMutation(table);
+    else publishDataMutation(table);
+  }
   return result;
 }
 

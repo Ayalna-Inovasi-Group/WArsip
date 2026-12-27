@@ -7,6 +7,7 @@ import {
   updateCategory,
 } from '../services/folderService.js';
 import { assertCompanyAccess, filterByAllowed, getRequestScope } from '../services/accessControlService.js';
+import { cachedQuery } from '../services/queryCache.js';
 import { badRequest } from '../utils/errors.js';
 import { optionalString, requireString, serializeDate, toInt } from '../utils/validate.js';
 
@@ -29,40 +30,44 @@ export default async function categoryRoutes(fastify) {
       : null;
     if (companyId) assertCompanyAccess(scope, companyId);
 
-    const [index, fileAgg] = await Promise.all([
-      loadDirectoryIndex(),
-      query(
-        `SELECT category_id, COUNT(*) AS files, COALESCE(SUM(size_bytes), 0) AS total_size
-         FROM files GROUP BY category_id`,
-      ),
-    ]);
-    const fileByCategory = new Map(fileAgg.map((row) => [row.category_id, row]));
-    const folderCount = new Map();
-    for (const folder of index.folders) {
-      folderCount.set(folder.categoryId, (folderCount.get(folder.categoryId) || 0) + 1);
-    }
+    // Daftar kategori + agregat file dihitung sekali lalu di-cache singkat
+    // (invalidasi otomatis saat ada operasi tulis → tetap segar).
+    const allCategories = await cachedQuery(`categories:${companyId || 'all'}`, async () => {
+      const [index, fileAgg] = await Promise.all([
+        loadDirectoryIndex(),
+        query(
+          `SELECT category_id, COUNT(*) AS files, COALESCE(SUM(size_bytes), 0) AS total_size
+           FROM files GROUP BY category_id`,
+        ),
+      ]);
+      const fileByCategory = new Map(fileAgg.map((row) => [row.category_id, row]));
+      const folderCount = new Map();
+      for (const folder of index.folders) {
+        folderCount.set(folder.categoryId, (folderCount.get(folder.categoryId) || 0) + 1);
+      }
 
-    const categories = filterByAllowed(
-      index.categories.filter((category) => !companyId || category.companyId === companyId),
-      scope,
-      (category) => category.companyId,
-    ).map((category) => {
-      const company = index.companyById.get(category.companyId);
-      return {
-        id: category.id,
-        companyId: category.companyId,
-        companyName: company?.name ?? '',
-        companySlug: company?.slug ?? '',
-        name: category.name,
-        slug: category.slug,
-        description: category.description ?? null,
-        path: `/${company?.name ?? ''}/${category.name}`,
-        folderCount: folderCount.get(category.id) || 0,
-        fileCount: Number(fileByCategory.get(category.id)?.files || 0),
-        totalSize: Number(fileByCategory.get(category.id)?.total_size || 0),
-        createdAt: serializeDate(category.createdAt),
-      };
+      return index.categories
+        .filter((category) => !companyId || category.companyId === companyId)
+        .map((category) => {
+          const company = index.companyById.get(category.companyId);
+          return {
+            id: category.id,
+            companyId: category.companyId,
+            companyName: company?.name ?? '',
+            companySlug: company?.slug ?? '',
+            name: category.name,
+            slug: category.slug,
+            description: category.description ?? null,
+            path: `/${company?.name ?? ''}/${category.name}`,
+            folderCount: folderCount.get(category.id) || 0,
+            fileCount: Number(fileByCategory.get(category.id)?.files || 0),
+            totalSize: Number(fileByCategory.get(category.id)?.total_size || 0),
+            createdAt: serializeDate(category.createdAt),
+          };
+        });
     });
+
+    const categories = filterByAllowed(allCategories, scope, (category) => category.companyId);
 
     return { categories };
   });

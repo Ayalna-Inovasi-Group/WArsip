@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { memo, useCallback, useMemo, useState } from 'react';
 import { FolderTreeNode } from './FolderTreeNode';
 
 /**
@@ -14,6 +14,9 @@ import { FolderTreeNode } from './FolderTreeNode';
  *  - file hanya bisa dijatuhkan ke node cabang (folder/kategori) yang bukan
  *    lokasi asalnya saat ini.
  */
+/** Array kosong bersama → identitas `guides` tidak berubah tiap render. */
+const EMPTY_GUIDES = [];
+
 export function TreeView({
   companies = [],
   expanded,
@@ -25,6 +28,8 @@ export function TreeView({
   onReorderSiblings,
   onMoveFile,
   searchActive = false,
+  nodeFilesMap,
+  searchFilesMap,
 }) {
   const [drag, setDrag] = useState(null);
   const [dropHint, setDropHint] = useState(null);
@@ -144,7 +149,11 @@ export function TreeView({
     [drag, canDropFileOn, onReorderSiblings, onMoveFile],
   );
 
-  const dnd = { drag, dropHint, startBranchDrag, startFileDrag, endDrag, dragOverNode, dragLeaveNode, dropOnNode };
+  // Objek `dnd` harus stabil antar-render supaya memo pada baris pohon bekerja.
+  const dnd = useMemo(
+    () => ({ drag, dropHint, startBranchDrag, startFileDrag, endDrag, dragOverNode, dragLeaveNode, dropOnNode }),
+    [drag, dropHint, startBranchDrag, startFileDrag, endDrag, dragOverNode, dragLeaveNode, dropOnNode],
+  );
 
   return (
     <div className="min-w-max pb-2 pl-1">
@@ -152,7 +161,7 @@ export function TreeView({
         <FolderTreeNode
           key={company.key}
           node={company}
-          guides={[]}
+          guides={EMPTY_GUIDES}
           isLast={index === companies.length - 1}
           groupKey="companies"
           expanded={expanded}
@@ -163,8 +172,14 @@ export function TreeView({
           onOpenFile={onOpenFile}
           searchActive={searchActive}
           dnd={dnd}
+          nodeFilesMap={nodeFilesMap}
+          searchFilesMap={searchFilesMap}
         />
       ))}
     </div>
   );
 }
+
+/** Array kosong bersama untuk akar pohon (identitas stabil). */
+
+export const TreeViewMemo = memo(TreeView);

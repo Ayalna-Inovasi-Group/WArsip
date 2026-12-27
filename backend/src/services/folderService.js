@@ -3,6 +3,7 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { MAX_FOLDER_DEPTH } from '../config/env.js';
 import { execute, query, queryOne, withTransaction } from '../db/pool.js';
+import { publishDirectoryMutation } from '../db/writeEvents.js';
 import { emitEvent } from '../realtime/socket.js';
 import { badRequest, conflict, forbidden, notFound } from '../utils/errors.js';
 import { normalizeOrderPayload } from '../utils/order.js';
@@ -10,13 +11,25 @@ import { sanitizeName, storagePath, thumbnailPath } from '../utils/paths.js';
 import { toSlug, uniqueSlug } from '../utils/slug.js';
 import { logActivity } from './activityService.js';
 import { findCompanyByNameOrSlug } from './companyService.js';
+import { invalidateDirectoryIndex, loadCachedDirectoryIndex } from './directoryIndexCache.js';
+
+export { invalidateDirectoryIndex };
 
 /**
  * Indeks direktori di memori: Perusahaan → Kategori → Folder (bertingkat).
  * Path tampilan memakai nama asli, sedangkan path fisik di storage memakai slug:
  *   storage/{company_slug}/{category_slug}/{subfolder...}/{filename}
+ *
+ * Hasil build di-cache singkat (lihat `directoryIndexCache.js`) supaya request
+ * data tidak selalu menjalankan 3 query penuh; cache otomatis dibuang setiap
+ * ada operasi tulis pada companies/categories/folders.
  */
-export async function loadDirectoryIndex() {
+export async function loadDirectoryIndex({ fresh = false } = {}) {
+  if (fresh) invalidateDirectoryIndex();
+  return loadCachedDirectoryIndex(buildDirectoryIndex);
+}
+
+async function buildDirectoryIndex() {
   const [companies, categories, folders] = await Promise.all([
     query(
       `SELECT id, name, slug, short_name AS shortName, description, is_active AS isActive,
@@ -815,6 +828,8 @@ export async function reorderCategories({ companyId = null, orderedIds, items, a
       await connection.execute('UPDATE categories SET sort_order = ? WHERE id = ?', [index + 1, ids[index]]);
     }
   });
+  // Transaksi memakai `connection.execute` → invalidasi cache dilakukan manual.
+  publishDirectoryMutation('categories');
 
   const byId = new Map(rows.map((row) => [row.id, row.name]));
   await logActivity({
@@ -862,6 +877,8 @@ export async function reorderFolders({ orderedIds, items, categoryId = null, par
       await connection.execute('UPDATE folders SET sort_order = ? WHERE id = ?', [index + 1, ids[index]]);
     }
   });
+  // Transaksi memakai `connection.execute` → invalidasi cache dilakukan manual.
+  publishDirectoryMutation('folders');
 
   const byId = new Map(rows.map((row) => [row.id, row.name]));
   await logActivity({

@@ -1,4 +1,4 @@
-import { lazy, Suspense } from 'react';
+import { lazy } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { ThemeProvider } from './context/ThemeContext';
 import { ToastProvider } from './context/ToastContext';
@@ -8,7 +8,6 @@ import { AdminRoute, ProtectedRoute } from './components/layout/ProtectedRoute';
 import { AppShell } from './components/layout/AppShell';
 import { AttributionLayer } from './components/layout/AttributionLayer';
 import { UpdateNotification } from './components/layout/UpdateNotification';
-import { PageLoader } from './components/ui/PageLoader';
 import LoginPage from './pages/Login.jsx';
 import NotFoundPage from './pages/NotFound.jsx';
 
@@ -34,8 +33,9 @@ export default function App() {
               <AttributionLayer />
               {/* Notifikasi pembaruan desktop — no-op di build web (tanpa preload Electron). */}
               <UpdateNotification />
-              <Suspense fallback={<PageLoader label="Memuat halaman…" />}>
-                <Routes>
+              {/* Suspense sengaja dipindah ke dalam AppShell agar sidebar/topbar
+                  tidak ikut ter-unmount saat chunk halaman lazy dimuat. */}
+              <Routes>
                   <Route path="/login" element={<LoginPage />} />
                   <Route
                     element={
@@ -69,8 +69,7 @@ export default function App() {
                     />
                   </Route>
                   <Route path="*" element={<NotFoundPage />} />
-                </Routes>
-              </Suspense>
+              </Routes>
             </RealtimeProvider>
           </AuthProvider>
         </ToastProvider>

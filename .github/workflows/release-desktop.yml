@@ -196,12 +196,16 @@ jobs:
             Desktop installers for **macOS** (`.dmg`, Apple Silicon + Intel) and **Windows** (`.exe`, NSIS x64) are attached to this release.
 
             ### Highlights
+            - **Instant menu navigation** — reference data (companies, categories, folders, settings, profile) is cached in memory and reused across pages, so switching menus no longer re-downloads anything; writes invalidate the cache automatically.
+            - **Archive tree loads files on demand** — the tree payload shrank from ~3.7 MB to ~360 KB; a folder's files are fetched (max 100 per request) only when you expand it, while counters stay exact thanks to MySQL-side aggregation.
+            - **Backend query caching** — directory index, company/category aggregates and dashboard totals are cached for a few seconds and invalidated on writes, removing repeated MySQL round trips.
+            - **No full-shell reload** — the page Suspense boundary moved inside the app shell, and page chunks are prefetched on hover and while idle, so the sidebar/topbar never unmount.
             - **Update checker now points to this repository** — the app reads the latest release from the GitHub Releases API once, 5 seconds after launch, then every 6 hours, and on demand from **Help → Check for Updates…** in the native menu.
             - **In-app update dialog** (Neutral Elegance, Light & Dark, Lexend) with a version badge, a release-notes summary, a primary button that opens the matching installer in your default browser, and a secondary button that dismisses the notice for the current session.
-            - **Repository moved to `ayalnagroup/WArsip`** — documentation, contribution guide, code of conduct, issue templates and this workflow all reference the new organization URLs.
 
             ### Fixes
             - Responsive password form, collapsible and scrollable folder tree, and a duplicate-free media category filter.
+            - Memoized tree rows, document rows and sidebar; stable drag-and-drop objects; `transition-all` replaced with specific transitions in shared buttons.
             - macOS bundles are deep ad-hoc signed in CI (`codesign --force --deep --sign -`) and verified with `codesign --verify --deep --strict` before the `.dmg` is published.
 
             ### Installers

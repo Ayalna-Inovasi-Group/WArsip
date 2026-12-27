@@ -7,6 +7,7 @@ import {
   updateCompany,
 } from '../services/companyService.js';
 import { assertCompanyAccess, filterByAllowed, getRequestScope } from '../services/accessControlService.js';
+import { cachedQuery } from '../services/queryCache.js';
 import { badRequest } from '../utils/errors.js';
 import { optionalString, requireString, toInt } from '../utils/validate.js';
 
@@ -14,9 +15,10 @@ export default async function companyRoutes(fastify) {
   fastify.addHook('preHandler', fastify.authenticate);
 
   // User biasa hanya menerima perusahaan yang di-assign (admin: semua).
+  // Agregat hitungan file/folder mahal → cache singkat (invalidasi otomatis saat ada tulis).
   fastify.get('/', async (request) => {
     const scope = await getRequestScope(request);
-    const companies = filterByAllowed(await listCompanies(), scope, (company) => company.id);
+    const companies = filterByAllowed(await cachedQuery('companies:all', () => listCompanies()), scope, (company) => company.id);
     return { companies };
   });
 

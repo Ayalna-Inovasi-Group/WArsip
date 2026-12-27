@@ -1,6 +1,6 @@
 {
   "name": "warsip",
-  "version": "1.1.7",
+  "version": "1.1.8",
   "private": true,
   "description": "WArsip — document & media archive manager (React Vite frontend, Fastify backend, Electron desktop app).",
   "license": "MIT",

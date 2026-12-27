@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import {
   Building2,
   ChevronRight,
@@ -15,6 +16,24 @@ import { API_BASE } from '../../lib/api';
 import { formatBytes } from '../../lib/format';
 import { cn } from '../../lib/cn';
 import { FileTypeBadge } from '../ui/FileIcon';
+
+/** Baris "memuat file" ringan di dalam node yang sedang di-expand. */
+function LoadingFilesRow({ guides, isLast }) {
+  return (
+    <div className="flex h-[32px] items-center gap-2 pr-2 text-[11px] text-faint">
+      <span className="flex w-4 shrink-0" />
+      {guides.map((guideLast, index) => (
+        <span key={index} className="font-tree shrink-0 whitespace-pre text-[13px] leading-[36px] text-tree">
+          {guideLast ? '   ' : '│  '}
+        </span>
+      ))}
+      <span className="font-tree shrink-0 whitespace-pre text-[13px] leading-[36px] text-tree">
+        {isLast ? '└── ' : '├── '}
+      </span>
+      <span className="animate-pulse-soft">Memuat file…</span>
+    </div>
+  );
+}
 
 function ActionButton({ icon: Icon, label, onClick, href, danger = false }) {
   const className = cn(
@@ -95,7 +114,7 @@ function NodeActions({ node, onAction }) {
  *  - `branch` : pegangan GripVertical mengurutkan sesama saudara (sibling) satu level.
  *  - `file`   : file diseret ke atas baris folder/kategori untuk dipindahkan.
  */
-export function FolderTreeNode({
+function FolderTreeNodeComponent({
   node,
   guides = [],
   isLast = true,
@@ -108,6 +127,8 @@ export function FolderTreeNode({
   onOpenFile,
   searchActive = false,
   dnd,
+  nodeFilesMap,
+  searchFilesMap,
 }) {
   const isFile = node.type === 'file';
   const isCompany = node.type === 'company';
@@ -115,8 +136,14 @@ export function FolderTreeNode({
   const isFolder = node.type === 'folder';
   const open = !isFile && (expanded?.has(node.key) || searchActive);
   const childFolders = node.children || [];
-  const files = node.files || [];
-  const hasChildren = childFolders.length > 0 || files.length > 0;
+  // File dimuat lazy per folder (kecuali saat pencarian → hasil dari server).
+  const entry = nodeFilesMap?.get(node.key);
+  const files = searchActive
+    ? searchFilesMap?.get(node.key) || []
+    : entry?.files || node.files || [];
+  const filesLoading = !isFile && open && !searchActive && files.length === 0 && Boolean(entry?.loading);
+  const hasChildren =
+    childFolders.length > 0 || files.length > 0 || Number(node.directFileCount ?? 0) > 0;
 
   const isDragging = dnd?.drag?.node?.key === node.key;
   const siblingHint =
@@ -283,25 +310,32 @@ export function FolderTreeNode({
 
       {!isFile && open ? (
         <>
-          {childFolders.map((child, index) => (
-            <FolderTreeNode
-              key={child.key}
-              node={child}
-              guides={[...guides, isLast]}
-              isLast={index === childFolders.length - 1 && files.length === 0}
-              groupKey={node.key}
-              expanded={expanded}
-              onToggle={onToggle}
-              selectedKey={selectedKey}
-              onSelect={onSelect}
-              onAction={onAction}
-              onOpenFile={onOpenFile}
-              searchActive={searchActive}
-              dnd={dnd}
-            />
-          ))}
+          {childFolders.map((child, index) => {
+            const isLastFolder = index === childFolders.length - 1;
+            const hasDirectFiles = Number(node.directFileCount ?? 0) > 0 || files.length > 0;
+            return (
+              <FolderTreeNodeMemo
+                key={child.key}
+                node={child}
+                guides={[...guides, isLast]}
+                isLast={isLastFolder && !hasDirectFiles}
+                groupKey={node.key}
+                expanded={expanded}
+                onToggle={onToggle}
+                selectedKey={selectedKey}
+                onSelect={onSelect}
+                onAction={onAction}
+                onOpenFile={onOpenFile}
+                searchActive={searchActive}
+                dnd={dnd}
+                nodeFilesMap={nodeFilesMap}
+                searchFilesMap={searchFilesMap}
+              />
+            );
+          })}
+          {filesLoading ? <LoadingFilesRow guides={[...guides, isLast]} isLast /> : null}
           {files.map((file, index) => (
-            <FolderTreeNode
+            <FolderTreeNodeMemo
               key={file.key}
               node={file}
               guides={[...guides, isLast]}
@@ -315,6 +349,8 @@ export function FolderTreeNode({
               onOpenFile={onOpenFile}
               searchActive={searchActive}
               dnd={dnd}
+              nodeFilesMap={nodeFilesMap}
+              searchFilesMap={searchFilesMap}
             />
           ))}
         </>
@@ -322,4 +358,43 @@ export function FolderTreeNode({
     </>
   );
 }
+
+/**
+ * Baris pohon bisa ratusan/ribuan → di-memo dengan pembanding khusus supaya
+ * membuka satu folder tidak merender ulang seluruh baris lain.
+ */
+const arePropsEqual = (prev, next) => {
+  if (prev.node !== next.node) return false;
+  if (prev.isLast !== next.isLast) return false;
+  if (prev.groupKey !== next.groupKey) return false;
+  if (prev.selectedKey !== next.selectedKey) return false;
+  if (prev.searchActive !== next.searchActive) return false;
+  if (prev.dnd !== next.dnd) return false;
+  if (prev.onToggle !== next.onToggle) return false;
+  if (prev.onSelect !== next.onSelect) return false;
+  if (prev.onAction !== next.onAction) return false;
+  if (prev.onOpenFile !== next.onOpenFile) return false;
+  // Bandingkan entri file milik node ini saja (bukan identitas Map).
+  const pick = (props) => {
+    if (props.searchActive) return props.searchFilesMap?.get(props.node.key);
+    const entry = props.nodeFilesMap?.get(props.node.key);
+    return entry ? entry.files : props.node.files;
+  };
+  if (pick(prev) !== pick(next)) return false;
+  if (prev.guides.length !== next.guides.length) return false;
+  for (let index = 0; index < prev.guides.length; index += 1) {
+    if (prev.guides[index] !== next.guides[index]) return false;
+  }
+  // Set `expanded` berganti identitas setiap toggle → node cabang wajib
+  // render ulang agar perubahan status buka/ciut sampai ke anak-anaknya.
+  // Baris file (leaf) tidak terpengaruh, jadi tetap di-memo.
+  if (prev.expanded !== next.expanded && prev.node.type !== 'file') return false;
+  const prevLoading = Boolean(prev.nodeFilesMap?.get(prev.node.key)?.loading);
+  const nextLoading = Boolean(next.nodeFilesMap?.get(next.node.key)?.loading);
+  if (prevLoading !== nextLoading) return false;
+  return true;
+};
+
+export const FolderTreeNodeMemo = memo(FolderTreeNodeComponent, arePropsEqual);
+export { FolderTreeNodeMemo as FolderTreeNode };
 

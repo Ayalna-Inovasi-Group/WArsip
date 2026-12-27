@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Building2,
   ChevronsDown,
@@ -31,8 +31,9 @@ import { useLiveRefresh } from '../context/RealtimeContext';
 import { useToast } from '../context/ToastContext';
 import { useAuth } from '../context/AuthContext';
 import { API_BASE, api, apiError } from '../lib/api';
+import { subscribeCacheInvalidation } from '../lib/apiCache';
 import { formatBytes, formatDate, formatNumber } from '../lib/format';
-import { useApiQuery } from '../lib/useApi';
+import { useApiQuery, useDebouncedValue } from '../lib/useApi';
 import { useDirectory } from '../lib/useDirectory';
 import {
   applyStoredOrder,
@@ -45,6 +46,61 @@ import {
 import { moveFileBetweenNodes, reorderBranchSiblings } from '../lib/treeOps';
 
 const TYPE_LABEL = { company: 'Perusahaan', category: 'Kategori', folder: 'Folder', file: 'File' };
+
+// ==== Antrean request lazy-load file (maks 6 paralel) =====================
+const MAX_PARALLEL_NODE_FETCH = 6;
+let activeFetches = 0;
+const fetchWaiters = [];
+
+function limited(task) {
+  if (activeFetches >= MAX_PARALLEL_NODE_FETCH) {
+    return new Promise((resolve, reject) => {
+      fetchWaiters.push(() => task().then(resolve, reject));
+    });
+  }
+  activeFetches += 1;
+  return task().finally(() => {
+    activeFetches -= 1;
+    const next = fetchWaiters.shift();
+    if (next) {
+      activeFetches += 1;
+      next();
+    }
+  });
+}
+
+/** Cache file per node (dibagi antar kunjungan halaman, dibuang saat ada mutasi). */
+const nodeFilesCache = new Map(); // key -> { files, total }
+subscribeCacheInvalidation(() => nodeFilesCache.clear());
+
+/** Bentuk data `/api/files` → node file yang sama seperti payload pohon. */
+function toTreeFile(file) {
+  return {
+    key: `file:${file.id}`,
+    type: 'file',
+    id: file.id,
+    name: file.name,
+    extension: file.extension,
+    kind: file.kind,
+    sizeBytes: Number(file.sizeBytes || 0),
+    hasThumbnail: Boolean(file.hasThumbnail),
+    thumbnailUrl: file.thumbnailUrl,
+    companyId: file.companyId,
+    categoryId: file.categoryId,
+    folderId: file.folderId ?? null,
+    path: file.displayPath || `${file.folderPath || ''}/${file.name}`,
+    folderPath: file.folderPath || null,
+    createdAt: file.createdAt,
+  };
+}
+
+/** URL file langsung pada sebuah node (kategori = root kategori, folder = folder itu). */
+function nodeFilesUrl(node) {
+  const params = new URLSearchParams({ limit: '100', page: '1', sort: 'name' });
+  params.set('categoryId', String(node.type === 'category' ? node.id : node.categoryId));
+  params.set('folderId', node.type === 'category' ? 'root' : String(node.id));
+  return `/files?${params.toString()}`;
+}
 
 function countFolders(node) {
   if (!node?.children) return 0;
@@ -67,7 +123,11 @@ export default function ArchivePage() {
   const { isAdmin } = useAuth();
   const directory = useDirectory();
   const [companyFilter, setCompanyFilter] = useState('');
-  const treeQuery = useApiQuery(companyFilter ? `/tree?companyId=${companyFilter}` : '/tree');
+  // Pohon dikirim TANPA file (payload ±10× lebih kecil: 3,7 MB → 360 KB).
+  // File per folder dimuat lazy saat node di-expand.
+  const treeQuery = useApiQuery(
+    companyFilter ? `/tree?includeFiles=false&companyId=${companyFilter}` : '/tree?includeFiles=false',
+  );
   useLiveRefresh(['archive:updated'], treeQuery.refresh);
 
   // Urutan kustom (drag & drop) — di-overlay di atas data backend, fallback localStorage.
@@ -80,11 +140,59 @@ export default function ArchivePage() {
   const fileDialogs = useFileDialogs({ onChanged: () => treeQuery.refresh({ silent: true }) });
 
   const [search, setSearch] = useState('');
+  const debouncedSearch = useDebouncedValue(search, 250);
+  // Pencarian file dilakukan di server (bukan dari 8.700 node di memori).
+  const searchTerm = debouncedSearch.trim();
+  const searchQuery = useApiQuery(
+    searchTerm ? `/files?search=${encodeURIComponent(searchTerm)}&limit=100&sort=name` : null,
+    { staleTime: 10_000 },
+  );
   // Status collapse/expand dipulihkan dari localStorage (`warsip_arsip_tree_expanded_v1`).
   const [expanded, setExpanded] = useState(() => readExpandedKeys() || new Set());
   const expandedRestoredRef = useRef(false);
   const [selectedKey, setSelectedKey] = useState(null);
   const [fileDetail, setFileDetail] = useState(null);
+  /** File lazy per node: key → { files, total, loading } */
+  const [nodeFiles, setNodeFiles] = useState(() => new Map());
+  const loadingRef = useRef(new Set());
+
+  // Hasil pencarian file dari server → dikelompokkan per node induknya.
+  const searchFilesMap = useMemo(() => {
+    const map = new Map();
+    if (!searchTerm) return map;
+    for (const file of searchQuery.data?.files ?? []) {
+      const key = file.folderId ? `folder:${file.folderId}` : `category:${file.categoryId}`;
+      if (!map.has(key)) map.set(key, []);
+      map.get(key).push(toTreeFile(file));
+    }
+    return map;
+  }, [searchQuery.data, searchTerm]);
+
+  // Peta node untuk panel detail & tombol "Perluas" — termasuk file hasil
+  // lazy-load dan hasil pencarian (file tidak lagi ada di payload pohon).
+  const nodeMap = useMemo(() => {
+    const map = new Map();
+    const walk = (nodes) => {
+      for (const node of nodes) {
+        map.set(node.key, node);
+        if (node.children?.length) walk(node.children);
+      }
+    };
+    for (const company of companies) {
+      map.set(company.key, company);
+      for (const category of company.children || []) {
+        map.set(category.key, category);
+        walk(category.children || []);
+      }
+    }
+    for (const entry of nodeFiles.values()) {
+      for (const file of entry.files || []) map.set(file.key, file);
+    }
+    for (const files of searchFilesMap.values()) {
+      for (const file of files || []) map.set(file.key, file);
+    }
+    return map;
+  }, [companies, nodeFiles, searchFilesMap]);
 
   const [companyDialogOpen, setCompanyDialogOpen] = useState(false);
   const [companyForm, setCompanyForm] = useState({ name: '', shortName: '', description: '' });
@@ -115,26 +223,6 @@ export default function ArchivePage() {
 
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleting, setDeleting] = useState(false);
-
-  const nodeMap = useMemo(() => {
-    const map = new Map();
-    const walk = (nodes) => {
-      for (const node of nodes) {
-        map.set(node.key, node);
-        if (node.children?.length) walk(node.children);
-        for (const file of node.files || []) map.set(file.key, file);
-      }
-    };
-    for (const company of companies) {
-      map.set(company.key, company);
-      for (const category of company.children || []) {
-        map.set(category.key, category);
-        walk(category.children || []);
-        for (const file of category.files || []) map.set(file.key, file);
-      }
-    }
-    return map;
-  }, [companies]);
 
   // Pengguna baru (belum ada preferensi di localStorage): default buka semua perusahaan.
   // Pengguna lama: status collapse/expand persis seperti terakhir dipilih.
@@ -170,21 +258,100 @@ export default function ArchivePage() {
     [nodeMap],
   );
 
+  // --- Lazy file per node -------------------------------------------------
+  const loadNodeFiles = useCallback(async (node) => {
+    if (!node || node.type === 'company' || node.type === 'file') return;
+    const key = node.key;
+    const cached = nodeFilesCache.get(key);
+    if (cached) {
+      setNodeFiles((prev) => {
+        const current = prev.get(key);
+        if (current?.files === cached.files) return prev;
+        const next = new Map(prev);
+        next.set(key, { files: cached.files, total: cached.total, loading: false });
+        return next;
+      });
+      return;
+    }
+    if (loadingRef.current.has(key)) return;
+    loadingRef.current.add(key);
+    setNodeFiles((prev) => {
+      const next = new Map(prev);
+      next.set(key, {
+        files: prev.get(key)?.files ?? [],
+        total: prev.get(key)?.total ?? Number(node.directFileCount || 0),
+        loading: true,
+      });
+      return next;
+    });
+    try {
+      const { data } = await limited(() => api.get(nodeFilesUrl(node)));
+      const files = (data.files || []).map(toTreeFile);
+      const total = Number(data.pagination?.total ?? files.length);
+      nodeFilesCache.set(key, { files, total });
+      setNodeFiles((prev) => {
+        const next = new Map(prev);
+        next.set(key, { files, total, loading: false });
+        return next;
+      });
+    } catch {
+      setNodeFiles((prev) => {
+        const next = new Map(prev);
+        const current = prev.get(key);
+        next.set(key, { files: current?.files ?? [], total: current?.total ?? 0, loading: false });
+        return next;
+      });
+    } finally {
+      loadingRef.current.delete(key);
+    }
+  }, []);
+
+  // Muat file hanya untuk node yang benar-benar TERBUKA DAN terlihat
+  // (semua induknya terbuka). Ini mencegah ledakan request saat tombol
+  // "Perluas" dipakai untuk membuka seluruh cabang sekaligus.
+  useEffect(() => {
+    if (!companies.length) return;
+    const queue = [];
+    const queueIfNeeded = (node) => {
+      if (Number(node.directFileCount || 0) === 0) return;
+      if (nodeFiles.has(node.key) || nodeFilesCache.has(node.key)) return;
+      queue.push(node);
+    };
+    const visitFolders = (folders) => {
+      for (const folder of folders || []) {
+        if (!expanded.has(folder.key)) continue;
+        queueIfNeeded(folder);
+        visitFolders(folder.children);
+      }
+    };
+    for (const company of companies) {
+      if (!expanded.has(company.key)) continue;
+      for (const category of company.children || []) {
+        if (!expanded.has(category.key)) continue;
+        queueIfNeeded(category);
+        visitFolders(category.children);
+      }
+    }
+    for (const node of queue) loadNodeFiles(node);
+  }, [companies, expanded, nodeFiles, loadNodeFiles]);
+
+  const searchActive = Boolean(searchTerm);
+
   const filterNode = (node, query) => {
     const match = String(node.name).toLowerCase().includes(query);
     if (node.type === 'file') return match ? node : null;
     if (match) return node;
     const children = (node.children || []).map((child) => filterNode(child, query)).filter(Boolean);
-    const files = (node.files || []).map((file) => filterNode(file, query)).filter(Boolean);
+    const files = (searchFilesMap.get(node.key) || []).map((file) => filterNode(file, query)).filter(Boolean);
     if (!children.length && !files.length) return null;
     return { ...node, children, files };
   };
 
   const filteredCompanies = useMemo(() => {
-    const query = search.trim().toLowerCase();
+    const query = searchTerm.toLowerCase();
     if (!query) return companies;
     return companies.map((company) => filterNode(company, query)).filter(Boolean);
-  }, [companies, search]);
+  }, [companies, searchTerm, searchFilesMap]);
 
   const refreshAll = () => {
     treeQuery.refresh({ silent: true });
@@ -502,6 +669,27 @@ export default function ArchivePage() {
   const deleteScopeLabel =
     deleteTarget?.type === 'company' ? 'perusahaan' : deleteTarget?.type === 'category' ? 'kategori' : 'folder';
 
+  /**
+   * Callback stabil untuk pohon: memakai ref berisi handler terbaru sehingga
+   * identitas props tidak berubah antar render → memo baris pohon bekerja
+   * (membuka satu folder tidak merender ulang ratusan baris lain).
+   */
+  const handlersRef = useRef({});
+  handlersRef.current = {
+    onSelect: (node) => setSelectedKey(node.key),
+    onAction: handleNodeAction,
+    onOpenFile: handleOpenFile,
+    onReorderSiblings: handleReorderSiblings,
+    onMoveFile: handleMoveFileTo,
+    onToggle: toggleNode,
+  };
+  const treeOnSelect = useCallback((node) => handlersRef.current.onSelect(node), []);
+  const treeOnAction = useCallback((node, action) => handlersRef.current.onAction(node, action), []);
+  const treeOnOpenFile = useCallback((node) => handlersRef.current.onOpenFile(node), []);
+  const treeOnReorder = useCallback((payload) => handlersRef.current.onReorderSiblings(payload), []);
+  const treeOnMoveFile = useCallback((payload) => handlersRef.current.onMoveFile(payload), []);
+  const treeOnToggle = useCallback((node) => handlersRef.current.onToggle(node), []);
+
   return (
     <div className="space-y-5">
       <PageHeader
@@ -630,14 +818,16 @@ export default function ArchivePage() {
               <TreeView
                 companies={filteredCompanies}
                 expanded={expanded}
-                onToggle={toggleNode}
+                onToggle={treeOnToggle}
                 selectedKey={selectedKey}
-                onSelect={(node) => setSelectedKey(node.key)}
-                onAction={handleNodeAction}
-                onOpenFile={handleOpenFile}
-                onReorderSiblings={handleReorderSiblings}
-                onMoveFile={handleMoveFileTo}
-                searchActive={Boolean(search.trim())}
+                onSelect={treeOnSelect}
+                onAction={treeOnAction}
+                onOpenFile={treeOnOpenFile}
+                onReorderSiblings={treeOnReorder}
+                onMoveFile={treeOnMoveFile}
+                searchActive={searchActive}
+                nodeFilesMap={nodeFiles}
+                searchFilesMap={searchFilesMap}
               />
             )}
           </div>
