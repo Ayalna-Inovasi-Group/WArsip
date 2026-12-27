@@ -1,14 +1,14 @@
 /**
  * WArsip Desktop — pemeriksa pembaruan (Update Checker).
  *
- * Sumber informasi: GitHub Releases API repo publik `alifibn/WArsip`.
+ * Sumber informasi: GitHub Releases API repo publik `ayalnagroup/WArsip`.
  * Tidak ada URL server produksi, nomor, atau kredensial yang di-hardcode di sini.
  *
  * Modul ini murni (tanpa ketergantungan Electron) agar mudah diuji dengan `node`.
  */
 
-export const RELEASES_API_URL = 'https://api.github.com/repos/alifibn/WArsip/releases/latest';
-export const RELEASES_PAGE_URL = 'https://github.com/alifibn/WArsip/releases';
+export const RELEASES_API_URL = 'https://api.github.com/repos/ayalnagroup/WArsip/releases/latest';
+export const RELEASES_PAGE_URL = 'https://github.com/ayalnagroup/WArsip/releases';
 
 const REQUEST_TIMEOUT_MS = 8000;
 const USER_AGENT = 'WArsip-Desktop';

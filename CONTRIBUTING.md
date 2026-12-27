@@ -55,7 +55,7 @@ already been reported.
 ### 1. Clone the repository
 
 ```bash
-git clone https://github.com/alifibn/WArsip.git
+git clone https://github.com/ayalnagroup/WArsip.git
 cd WArsip
 ```
 
@@ -222,13 +222,13 @@ Details about `.env` configuration, the seeder, and the project structure are av
 
 ### 1. Fork & clone
 
-1. Open <https://github.com/alifibn/WArsip> and click **Fork**.
+1. Open <https://github.com/ayalnagroup/WArsip> and click **Fork**.
 2. Clone your fork and add the upstream remote:
 
 ```bash
 git clone https://github.com/<your-username>/WArsip.git
 cd WArsip
-git remote add upstream https://github.com/alifibn/WArsip.git
+git remote add upstream https://github.com/ayalnagroup/WArsip.git
 git fetch upstream
 ```
 
@@ -274,7 +274,7 @@ refactor(frontend): extract tree logic into lib/treeOps
 ### 5. Submit the Pull Request
 
 1. Push your branch to your fork: `git push origin feat/your-feature`.
-2. Open a Pull Request against the `main` branch of `alifibn/WArsip` — the PR template is
+2. Open a Pull Request against the `main` branch of `ayalnagroup/WArsip` — the PR template is
    filled in automatically; complete every checklist item.
 3. Link the related issue (e.g. `Closes #12`).
 4. Wait for review; if changes are requested, add new commits to the same branch.

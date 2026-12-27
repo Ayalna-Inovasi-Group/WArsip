@@ -52,7 +52,7 @@ Code of Conduct, and will communicate reasons for moderation decisions when appr
 
 This Code of Conduct applies within all community spaces — including issues, pull
 requests, code reviews, and discussions in the
-[`alifibn/WArsip`](https://github.com/alifibn/WArsip) repository — and also applies when
+[`ayalnagroup/WArsip`](https://github.com/ayalnagroup/WArsip) repository — and also applies when
 an individual is officially representing the community in public spaces. Examples of
 representing our community include using an official e-mail address, posting via an
 official social media account, or acting as an appointed representative at an online or
@@ -64,7 +64,7 @@ Instances of abusive, harassing, or otherwise unacceptable behavior may be repor
 the project maintainers responsible for enforcement through the repository's official
 GitHub contact:
 
-* Open an issue or Pull Request in [`alifibn/WArsip`](https://github.com/alifibn/WArsip)
+* Open an issue or Pull Request in [`ayalnagroup/WArsip`](https://github.com/ayalnagroup/WArsip)
   when the report is **not** sensitive; or
 * Contact the maintainer [`@alifibn`](https://github.com/alifibn) directly via GitHub
   message when the report contains private or sensitive information — please do not

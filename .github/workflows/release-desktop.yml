@@ -1,6 +1,6 @@
 name: Release Desktop App
 
-# Trigger: push tag 'v*' (mis. v1.1.3) atau manual dari tab Actions.
+# Trigger: pushing a 'v*' tag (e.g. v1.1.7) or a manual run from the Actions tab.
 on:
   push:
     tags:
@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Tag rilis yang akan dipublikasikan (mis. v1.1.3). Kosongkan untuk build installer saja (artifact).'
+        description: 'Release tag to publish (e.g. v1.1.7). Leave empty to only build installers (workflow artifacts).'
         required: false
         type: string
         default: ''
@@ -16,16 +16,16 @@ on:
 permissions:
   contents: write
 
-# Cegah dua run rilis untuk tag yang sama berjalan bersamaan.
+# Prevent two release runs for the same tag from overlapping.
 concurrency:
   group: release-desktop-${{ github.event.inputs.tag || github.ref_name }}
   cancel-in-progress: false
 
 env:
-  # Node.js 20 LTS (rilis 20.x terbaru). Vite 8 membutuhkan >= 20.19 / >= 22.12,
-  # jadi `node-version: 20` pada actions/setup-node@v4 otomatis mengambil 20.19+.
+  # Node.js 20 LTS (latest 20.x). Vite 8 requires >= 20.19 / >= 22.12, so
+  # `node-version: 20` on actions/setup-node@v4 resolves to 20.19+ automatically.
   NODE_VERSION: '20'
-  # Tag tujuan publikasi Release: dari tag push (refs/tags/v*) atau input manual.
+  # Target Release tag: from a pushed tag (refs/tags/v*) or the manual input.
   RELEASE_TAG: "${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || github.event.inputs.tag || '' }}"
 
 jobs:
@@ -33,22 +33,22 @@ jobs:
     name: ${{ matrix.label }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
-    # Build desktop ini tidak memakai sertifikat Apple/Windows apa pun: macOS
-    # ad-hoc signed (identity "-"), Windows unsigned. Matikan auto-discovery
-    # agar electron-builder tidak mencoba membaca keychain runner.
+    # This build uses no Apple/Windows certificate at all: macOS is ad-hoc signed
+    # (identity "-") and Windows is unsigned. Disable auto-discovery so
+    # electron-builder never tries to read the runner keychain.
     env:
       CSC_IDENTITY_AUTO_DISCOVERY: 'false'
     strategy:
-      # Kegagalan satu OS tidak boleh membatalkan/mengantrekan OS lain.
+      # A failure on one OS must not cancel or block the other one.
       fail-fast: false
       matrix:
         include:
           - platform: macos
             label: macOS installer (.dmg)
             os: macos-15
-            # --x64 + --arm64 wajib disebut: tanpa flag arch, CLI electron-builder
-            # hanya membangun arch host (arm64 di runner macOS), sehingga
-            # daftar arch di electron-builder.yml (mac.target) tidak dipakai.
+            # --x64 + --arm64 must be passed explicitly: without the arch flags the
+            # electron-builder CLI only builds the host arch (arm64 on the macOS
+            # runner), so mac.target in electron-builder.yml would be ignored.
             builder_args: --mac dmg --x64 --arm64
             file_globs: "release/*.dmg release/*.dmg.blockmap"
             artifact_name: WArsip-macos-dmg
@@ -97,9 +97,9 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      # electron-builder sudah menjalankan hook `afterSign` (ad-hoc deep signing
-      # rekursif), tetapi diverifikasi ulang di sini supaya signature yang tidak
-      # valid menggagalkan CI SEBELUM .dmg diunggah ke GitHub Release.
+      # electron-builder already runs the `afterSign` hook (recursive ad-hoc deep
+      # signing), but the signature is verified again here so an invalid bundle
+      # fails CI BEFORE the .dmg is uploaded to the GitHub Release.
       - name: Verify macOS ad-hoc signatures
         if: matrix.platform == 'macos'
         shell: bash
@@ -108,17 +108,17 @@ jobs:
           shopt -s nullglob
           apps=(release/mac*/WArsip.app)
           if [ "${#apps[@]}" -eq 0 ]; then
-            echo "::error::Bundle WArsip.app tidak ditemukan di release/mac*/"
+            echo "::error::WArsip.app bundle not found under release/mac*/"
             ls -la release || true
             exit 1
           fi
           for app in "${apps[@]}"; do
-            echo "› memeriksa $app"
+            echo "› verifying $app"
             codesign --verify --deep --strict --verbose=2 "$app"
             codesign -dv --verbose=2 "$app" 2>&1 | grep -E 'Identifier|Signature|TeamIdentifier' || true
           done
           for dmg in release/*.dmg; do
-            echo "› memeriksa image $dmg"
+            echo "› verifying image $dmg"
             hdiutil verify "$dmg"
           done
 
@@ -126,7 +126,7 @@ jobs:
         id: collect
         shell: bash
         run: |
-          # Sengaja tanpa `set -u`: bash 3.2 (macOS) error saat array kosong.
+          # Intentionally no `set -u`: bash 3.2 (macOS) fails on empty arrays.
           set -eo pipefail
           shopt -s nullglob
           files=()
@@ -136,7 +136,7 @@ jobs:
             done
           done
           if [ "${#files[@]}" -eq 0 ]; then
-            echo "::error::Tidak ada installer yang dihasilkan (${matrix.builder_args})"
+            echo "::error::No installer was produced (${matrix.builder_args})"
             ls -la release 2>/dev/null || true
             exit 1
           fi
@@ -145,7 +145,7 @@ jobs:
             printf '%s\n' "${files[@]}"
             echo "__WARSIP_FILES__"
           } >> "$GITHUB_OUTPUT"
-          echo "Installer siap diunggah:"
+          echo "Installers ready to upload:"
           printf '  %s\n' "${files[@]}"
           ls -lh "${files[@]}"
 
@@ -166,11 +166,11 @@ jobs:
         run: |
           set -eo pipefail
           if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
-            echo "Release $RELEASE_TAG sudah ada — dilewati."
+            echo "Release $RELEASE_TAG already exists — skipping creation."
             exit 0
           fi
-          # Job macOS & Windows bisa berjalan bersamaan; yang kalah balapan
-          # cukup memverifikasi Release sudah terbentuk.
+          # The macOS and Windows jobs run in parallel; whichever loses the race
+          # simply verifies that the Release now exists.
           gh release create "$RELEASE_TAG" \
             --title "WArsip $RELEASE_TAG" \
             --generate-notes \
@@ -185,11 +185,39 @@ jobs:
           name: WArsip ${{ env.RELEASE_TAG }}
           token: ${{ secrets.GITHUB_TOKEN }}
           files: ${{ steps.collect.outputs.files }}
-          # Catatan rilis dibuat SEKALI oleh step "Ensure GitHub Release exists"
-          # (`gh release create --generate-notes`). Jangan set
-          # generate_release_notes di sini: bila Release sudah ada, GitHub akan
-          # menempelkan body lama ke catatan yang digenerate ulang (duplikat
-          # setiap job/OS menjalankan step ini).
+          # The release notes below are written in English and are identical for
+          # both matrix jobs, so whichever job finishes last leaves the same body.
+          # Do NOT set `generate_release_notes: true` here: GitHub appends the
+          # auto-generated changelog to the existing body, duplicating it on every
+          # job / OS run.
+          body: |
+            ## WArsip ${{ env.RELEASE_TAG }}
+
+            Desktop installers for **macOS** (`.dmg`, Apple Silicon + Intel) and **Windows** (`.exe`, NSIS x64) are attached to this release.
+
+            ### Highlights
+            - **Update checker now points to this repository** — the app reads the latest release from the GitHub Releases API once, 5 seconds after launch, then every 6 hours, and on demand from **Help → Check for Updates…** in the native menu.
+            - **In-app update dialog** (Neutral Elegance, Light & Dark, Lexend) with a version badge, a release-notes summary, a primary button that opens the matching installer in your default browser, and a secondary button that dismisses the notice for the current session.
+            - **Repository moved to `ayalnagroup/WArsip`** — documentation, contribution guide, code of conduct, issue templates and this workflow all reference the new organization URLs.
+
+            ### Fixes
+            - Responsive password form, collapsible and scrollable folder tree, and a duplicate-free media category filter.
+            - macOS bundles are deep ad-hoc signed in CI (`codesign --force --deep --sign -`) and verified with `codesign --verify --deep --strict` before the `.dmg` is published.
+
+            ### Installers
+            | Platform | File |
+            |---|---|
+            | macOS (Apple Silicon) | `WArsip-<version>-mac-arm64.dmg` |
+            | macOS (Intel) | `WArsip-<version>-mac-x64.dmg` |
+            | Windows (x64) | `WArsip-Setup-<version>.exe` |
+
+            ### macOS first launch
+            These builds are **ad-hoc signed and not notarized**, so Gatekeeper may warn on the first launch. Pick one of the two options:
+
+            1. Terminal: `xattr -cr /Applications/WArsip.app`
+            2. **System Settings → Privacy & Security → Security → Open Anyway**
+
+            Windows users: if SmartScreen appears, choose **More info → Run anyway**.
           fail_on_unmatched_files: true
           overwrite_files: true
           make_latest: 'true'

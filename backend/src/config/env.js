@@ -98,7 +98,7 @@ export const env = {
 
 export const AUTH_COOKIE = 'warsip_token';
 export const SERVICE_NAME = 'warsip-backend';
-export const SERVICE_VERSION = '1.1.6';
+export const SERVICE_VERSION = '1.1.7';
 // Origin yang diizinkan untuk CORS + handshake Socket.IO (produksi maupun dev lokal).
 export const corsOrigins = [...new Set([...env.clientOrigins, 'http://localhost:8888', 'http://127.0.0.1:8888'])];
 export const THUMBNAIL_DIR = '.thumbnails';
