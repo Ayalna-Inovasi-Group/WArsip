@@ -70,17 +70,24 @@ publish: null
 
 # Hook: bersihkan xattr bundle sebelum signing (lihat build/afterPack.cjs).
 afterPack: build/afterPack.cjs
+# Hook: ad-hoc deep signing rekursif + verifikasi setelah signing
+# (lihat build/afterSign.cjs). Dipanggil sebelum target .dmg dibuat, jadi isi
+# .dmg sudah membawa signature final.
+afterSign: build/afterSign.cjs
 
 mac:
   category: public.app-category.productivity
   icon: build/icon.icns
   # Ad-hoc signing ("-") agar bundle .app/.dmg tetap valid tanpa Apple
   # Developer Certificate berbayar. Kombinasi wajib untuk rilis unsigned:
-  # hardenedRuntime: false + notarize: false (tanpa Apple ID / API key).
+  # hardenedRuntime: false + notarize: false (tanpa Apple ID / API key)
+  # + gatekeeperAssess: false (lewati penilaian Gatekeeper saat signing).
   # Pengguna macOS cukup menjalankan: xattr -cr /Applications/WArsip.app
+  # (atau System Settings → Privacy & Security → Open Anyway).
   identity: "-"
   hardenedRuntime: false
   notarize: false
+  gatekeeperAssess: false
   target:
     - target: dmg
       arch:

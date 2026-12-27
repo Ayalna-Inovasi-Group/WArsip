@@ -22,8 +22,9 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  # Node.js LTS. Vite 8 butuh >= 20.19 / >= 22.12 (20 juga jalan).
-  NODE_VERSION: '22'
+  # Node.js 20 LTS (rilis 20.x terbaru). Vite 8 membutuhkan >= 20.19 / >= 22.12,
+  # jadi `node-version: 20` pada actions/setup-node@v4 otomatis mengambil 20.19+.
+  NODE_VERSION: '20'
   # Tag tujuan publikasi Release: dari tag push (refs/tags/v*) atau input manual.
   RELEASE_TAG: "${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || github.event.inputs.tag || '' }}"
 
@@ -32,6 +33,11 @@ jobs:
     name: ${{ matrix.label }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
+    # Build desktop ini tidak memakai sertifikat Apple/Windows apa pun: macOS
+    # ad-hoc signed (identity "-"), Windows unsigned. Matikan auto-discovery
+    # agar electron-builder tidak mencoba membaca keychain runner.
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
     strategy:
       # Kegagalan satu OS tidak boleh membatalkan/mengantrekan OS lain.
       fail-fast: false
@@ -89,10 +95,32 @@ jobs:
         working-directory: desktop
         run: npx --no-install electron-builder ${{ matrix.builder_args }} --publish never
         env:
-          # macOS: ad-hoc signing (identity: "-" di electron-builder.yml).
-          # Jangan biarkan electron-builder mencari sertifikat di keychain runner.
-          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # electron-builder sudah menjalankan hook `afterSign` (ad-hoc deep signing
+      # rekursif), tetapi diverifikasi ulang di sini supaya signature yang tidak
+      # valid menggagalkan CI SEBELUM .dmg diunggah ke GitHub Release.
+      - name: Verify macOS ad-hoc signatures
+        if: matrix.platform == 'macos'
+        shell: bash
+        run: |
+          set -eo pipefail
+          shopt -s nullglob
+          apps=(release/mac*/WArsip.app)
+          if [ "${#apps[@]}" -eq 0 ]; then
+            echo "::error::Bundle WArsip.app tidak ditemukan di release/mac*/"
+            ls -la release || true
+            exit 1
+          fi
+          for app in "${apps[@]}"; do
+            echo "› memeriksa $app"
+            codesign --verify --deep --strict --verbose=2 "$app"
+            codesign -dv --verbose=2 "$app" 2>&1 | grep -E 'Identifier|Signature|TeamIdentifier' || true
+          done
+          for dmg in release/*.dmg; do
+            echo "› memeriksa image $dmg"
+            hdiutil verify "$dmg"
+          done
 
       - name: Collect installer files
         id: collect

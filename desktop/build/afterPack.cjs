@@ -18,7 +18,43 @@
  */
 const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
+
+/**
+ * `true` bila path berada di dalam folder yang dikelola iCloud Drive
+ * (`~/Documents` / `~/Desktop` saat "Desktop & Documents Folders" aktif).
+ *
+ * Di folder seperti itu file membawa metadata File Provider yang tidak bisa
+ * dihapus dengan `xattr -cr`, sehingga `codesign` selalu gagal dengan:
+ *
+ *   "...: resource fork, Finder information, or similar detritus not allowed"
+ *
+ * Build CI (runner GitHub) tidak terkena masalah ini.
+ */
+function isInsideICloudManagedFolder(target) {
+  const home = os.homedir();
+  const cloudDocs = path.join(home, 'Library', 'Mobile Documents', 'com~apple~CloudDocs');
+  let resolvedTarget;
+  try {
+    resolvedTarget = fs.realpathSync(target);
+  } catch {
+    return false;
+  }
+  for (const name of ['Documents', 'Desktop']) {
+    let resolvedSynced;
+    try {
+      // Di macOS folder iCloud berupa symlink ke folder aslinya (mis. ~/Documents).
+      resolvedSynced = fs.realpathSync(path.join(cloudDocs, name));
+    } catch {
+      continue;
+    }
+    if (resolvedTarget === resolvedSynced || resolvedTarget.startsWith(resolvedSynced + path.sep)) {
+      return true;
+    }
+  }
+  return false;
+}
 
 /** Cari semua bundle `.app` (termasuk yang bersarang) di dalam satu folder. */
 function findAppBundles(dir, acc = []) {
@@ -44,6 +80,24 @@ module.exports = async function afterPack(context) {
 
   const appName = context.packager.appInfo.productFilename || 'WArsip';
   const appPath = path.join(context.appOutDir, `${appName}.app`);
+
+  // Gagal cepat dengan pesan jelas: signing di folder iCloud pasti gagal dan
+  // pesan error `codesign` aslinya membingungkan.
+  if (isInsideICloudManagedFolder(appPath)) {
+    throw new Error(
+      [
+        'Folder output build berada di dalam folder yang dikelola iCloud Drive:',
+        `  ${appPath}`,
+        'macOS menempelkan metadata File Provider yang tidak bisa dihapus, sehingga',
+        '`codesign` gagal dengan "resource fork, Finder information, or similar detritus',
+        'not allowed". Solusi:',
+        '  1) jalankan `npm --prefix desktop run dist:mac:local` (build di folder',
+        '     sementara di luar iCloud, lalu .dmg disalin ke release/), atau',
+        '  2) pindahkan repo ke folder yang tidak disinkronkan iCloud Drive.',
+      ].join('\n')
+    );
+  }
+
   const targets = [appPath, ...findAppBundles(path.join(appPath, 'Contents', 'Frameworks'))];
 
   for (const target of targets) {

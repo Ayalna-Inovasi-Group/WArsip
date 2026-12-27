@@ -677,7 +677,7 @@ WArsip is also available as a native desktop app (Electron) for **macOS (`.dmg`)
 
 ### Download
 
-1. Open the **[GitHub Releases](https://github.com/alifibn/WArsip/releases)** page and pick the latest release (currently **`v1.1.5`**).
+1. Open the **[GitHub Releases](https://github.com/alifibn/WArsip/releases)** page and pick the latest release (currently **`v1.1.6`**).
 2. Download the installer for your platform:
    - macOS (Apple Silicon / Intel): `WArsip-<version>-mac-arm64.dmg` or `WArsip-<version>-mac-x64.dmg`
    - Windows (x64): `WArsip-Setup-<version>.exe`
@@ -685,13 +685,22 @@ WArsip is also available as a native desktop app (Electron) for **macOS (`.dmg`)
    - Windows: on the SmartScreen prompt choose **More info → Run anyway**.
    - macOS: drag `WArsip.app` into **Applications**, then see the note below if Gatekeeper complains.
 
-> **macOS Users:** Because this open-source build is not notarized with a paid Apple Developer ID, run the following command in Terminal after dragging `WArsip.app` to Applications if Gatekeeper shows a "damaged" warning:
+> **macOS Users:** This open-source build is **ad-hoc signed, not notarized** (no paid Apple Developer ID), so Gatekeeper may show *"Apple could not verify \"WArsip\" is free of malware"* or a *"damaged"* warning the first time you open it. Pick **one** of the two options below:
+>
+> **Option 1 — Terminal (fastest):** run this after dragging `WArsip.app` into *Applications*:
 >
 > ```bash
 > xattr -cr /Applications/WArsip.app
 > ```
 >
-> Alternatively, right-click the app → **Open**, or allow it in *System Settings → Privacy & Security*.
+> **Option 2 — System Settings (works when the warning keeps coming back):**
+>
+> 1. Try to open the app once, then dismiss the warning.
+> 2. Open **System Settings → Privacy & Security**.
+> 3. Scroll down to the **Security** section and click **Open Anyway** next to the `WArsip` message.
+> 4. Confirm with your password / Touch ID, then open the app again.
+>
+> On older macOS versions you can also right-click the app → **Open**.
 
 The desktop app keeps the same **Neutral Elegance** look, **Lexend** typography, **Light & Dark Mode**, and responsive layout as the web version (default window `1280 × 800`, minimum `960 × 640`, resizable to full screen).
 
@@ -715,12 +724,12 @@ Notes:
 
 The Electron app checks the **GitHub Releases API** (`/repos/alifibn/WArsip/releases/latest`) to tell you when a newer installer has been published:
 
-- **When it runs**: once, 5 seconds after the app finishes loading, then every **6 hours** (nothing slows down startup). You can also trigger it any time from the native menu **Help → Check for Updates…**; if you are already up to date you get *"Anda sudah menggunakan versi terbaru (v1.1.5)"*.
-- **Version comparison**: the release `tag_name` (`v1.1.5` → `1.1.5`) is compared against `app.getVersion()` with proper **semver** rules (major/minor/patch + prerelease).
+- **When it runs**: once, 5 seconds after the app finishes loading, then every **6 hours** (nothing slows down startup). You can also trigger it any time from the native menu **Help → Check for Updates…**; if you are already up to date you get *"Anda sudah menggunakan versi terbaru (v1.1.6)"*.
+- **Version comparison**: the release `tag_name` (`v1.1.6` → `1.1.6`) is compared against `app.getVersion()` with proper **semver** rules (major/minor/patch + prerelease).
 - **Asset detection**: the installer matching your OS is picked from the release `assets` — `.dmg` for macOS (arm64/x64 aware) and `.exe` for Windows — and the release page (`html_url`) is used as a fallback when no asset matches.
-- **In-app modal (Neutral Elegance, Light/Dark, Lexend)**: title *"Pembaruan WArsip Tersedia"*, a `v1.1.4 → v1.1.5` version badge, a release-notes summary, the primary **Unduh Pembaruan** button (opens the installer link in your default browser via `shell.openExternal`) and the secondary **Nanti saja** button (stores the dismissed version in `sessionStorage`, so it will not nag again during the same session).
+- **In-app modal (Neutral Elegance, Light/Dark, Lexend)**: title *"Pembaruan WArsip Tersedia"*, a `v1.1.5 → v1.1.6` version badge, a release-notes summary, the primary **Unduh Pembaruan** button (opens the installer link in your default browser via `shell.openExternal`) and the secondary **Nanti saja** button (stores the dismissed version in `sessionStorage`, so it will not nag again during the same session).
 - **Offline / rate-limited**: automatic checks fail **silently** — no error dialogs, no interruption.
-- **macOS note**: if a security warning appears after installing, run `xattr -cr /Applications/WArsip.app`.
+- **macOS note**: if a security warning appears after installing, either run `xattr -cr /Applications/WArsip.app` or allow it in **System Settings → Privacy & Security → Security → Open Anyway**.
 
 ### Build from source
 
@@ -729,11 +738,16 @@ The Electron app checks the **GitHub Releases API** (`/repos/alifibn/WArsip/rele
 npm run desktop:dev
 
 # build installers locally
-npm run desktop:build:mac    # → release/*.dmg
-npm run desktop:build:win    # → release/*.exe (run on Windows)
+npm run desktop:build:mac         # → release/*.dmg
+npm run desktop:build:mac:local   # → release/*.dmg (macOS with iCloud Drive enabled, see note)
+npm run desktop:build:win         # → release/*.exe (run on Windows)
 ```
 
-Releases are automated: pushing a version tag (`v1.0.0`, `v1.1.5`, …) triggers `.github/workflows/release-desktop.yml`, which builds both platforms (`macos-15` for `.dmg`, `windows-latest` for `.exe`) in parallel and uploads every installer to a **single GitHub Release** page.
+> **macOS build note:** if `~/Documents` or `~/Desktop` is synced to **iCloud Drive** (*Desktop & Documents Folders*), `codesign` fails with *"resource fork, Finder information, or similar detritus not allowed"* because macOS attaches File Provider metadata that `xattr -cr` cannot remove. Use `npm run desktop:build:mac:local` — it runs electron-builder in a temporary folder outside iCloud and copies the finished `.dmg` files into `release/` — or move the repository outside the synced folders. The macOS bundles are **ad-hoc signed** (`identity: "-"`, `hardenedRuntime: false`, `gatekeeperAssess: false`) and deep-signed again by the `afterSign` hook (`codesign --force --deep --sign -`).
+
+Releases are automated: pushing a version tag (`v1.0.0`, `v1.1.6`, …) triggers `.github/workflows/release-desktop.yml`, which builds both platforms (`macos-15` for `.dmg`, `windows-latest` for `.exe`) in parallel and uploads every installer to a **single GitHub Release** page.
+
+> **CI note:** the jobs are skipped instantly (*"The job was not started because your account is locked due to a billing issue"*) when the GitHub account owning the repository has an unresolved billing problem. Fix it under **GitHub → Settings → Billing and plans**; the repository itself being public does not lift an account-level lock.
 
 ---
 
