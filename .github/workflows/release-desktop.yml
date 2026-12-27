@@ -31,7 +31,16 @@ env:
 jobs:
   build:
     name: ${{ matrix.label }}
-    runs-on: ${{ matrix.os }}
+    # Runner target:
+    #  - macOS is configurable per repository through the `MACOS_RUNNER_LABELS`
+    #    repository variable (JSON array of labels).
+    #      * unset -> GitHub-hosted `macos-15`
+    #        (works in the Ayalna-Inovasi-Group org repository).
+    #      * ayalnagroup/WArsip (personal account, no hosted macOS runners without
+    #        billing) sets it to ["self-hosted","macOS","warsip-macos"] so the job
+    #        runs on the repo-scoped self-hosted Mac runner.
+    #  - Windows always uses the hosted `windows-latest` runner.
+    runs-on: ${{ matrix.platform == 'macos' && fromJSON(vars.MACOS_RUNNER_LABELS || '["macos-15"]') || matrix.os }}
     timeout-minutes: 45
     # This build uses no Apple/Windows certificate at all: macOS is ad-hoc signed
     # (identity "-") and Windows is unsigned. Disable auto-discovery so
@@ -45,14 +54,9 @@ jobs:
         include:
           - platform: macos
             label: macOS installer (.dmg)
-            # GitHub-hosted macOS runners are NOT available for this personal
-            # account: every run stayed queued until GitHub cancelled it after
-            # ~15 minutes (verified for macos-13/14/15/26/latest, while
-            # ubuntu-latest started instantly). The macOS job therefore runs on
-            # the repository's self-hosted macOS runner (label `warsip-macos`).
-            # Once a hosted macOS runner is available (payment method / billing
-            # enabled), switch this back to `os: macos-15`.
-            os: [self-hosted, macOS, warsip-macos]
+            # Runner comes from the `runs-on` expression above (hosted `macos-15`
+            # by default, or the self-hosted Mac runner when the repository
+            # variable `MACOS_RUNNER_LABELS` is set).
             # --x64 + --arm64 must be passed explicitly: without the arch flags the
             # electron-builder CLI only builds the host arch (arm64 on Apple
             # Silicon), so mac.target in electron-builder.yml would be ignored.
