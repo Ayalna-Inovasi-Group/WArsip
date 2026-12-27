@@ -761,12 +761,33 @@ Releases are automated: pushing a version tag (`v1.0.0`, `v1.1.8`, …) triggers
 
 > **CI note:** the jobs are skipped instantly (*"The job was not started because your account is locked due to a billing issue"*) when the GitHub account owning the repository has an unresolved billing problem. Fix it under **GitHub → Settings → Billing and plans**; the repository itself being public does not lift an account-level lock.
 >
-> **macOS runner note:** GitHub-hosted macOS runners are not always acquirable for repositories owned by a personal account — the `macOS installer (.dmg)` job then stays *queued* with no runner and is cancelled after 15 minutes, while the Windows job succeeds. In that case build the `.dmg` locally and attach it to the same release:
+> **macOS runner note (self-hosted):** GitHub-hosted macOS runners are not available for repositories owned by a personal account without billing — every macOS label (`macos-13`, `macos-14`, `macos-15`, `macos-26`, `macos-latest`) stays *queued* until GitHub cancels the job after ~15 minutes, while the Windows job on `windows-latest` succeeds immediately.
+>
+> Because of that, the `macOS installer (.dmg)` job runs on a **repository-scoped self-hosted macOS runner** (labels: `self-hosted`, `macOS`, `warsip-macos`). One-time setup on a Mac (Apple Silicon is fine — `--x64 --arm64` cross-builds both DMGs):
+>
+> ```bash
+> mkdir -p ~/actions-runner-warsip && cd ~/actions-runner-warsip
+> curl -sSL -o runner.tar.gz https://github.com/actions/runner/releases/download/v2.339.1/actions-runner-osx-arm64-2.339.1.tar.gz
+> tar xzf runner.tar.gz && rm runner.tar.gz
+> TOKEN=$(gh api -X POST repos/ayalnagroup/WArsip/actions/runners/registration-token --jq .token)
+> ./config.sh --url https://github.com/ayalnagroup/WArsip --token "$TOKEN" \
+>   --name warsip-macbook --labels self-hosted,macOS,arm64,warsip-macos --work _work --unattended
+> ./svc.sh install && ./svc.sh start        # LaunchAgent → starts again at login
+> ```
+>
+> Notes:
+> - On modern macOS, `./svc.sh start` may fail with `Load failed: 5: Input/output error`; remove the `SessionCreate` key from
+>   `~/Library/LaunchAgents/actions.runner.*.plist` and load it with
+>   `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/actions.runner.*.plist` instead.
+> - The workflow only triggers on `v*` tags and manual `workflow_dispatch`, so the self-hosted runner never executes code from forks or pull requests.
+> - If the Mac is offline, the job waits in the queue (start the agent with `launchctl kickstart -k gui/$(id -u)/actions.runner.ayalnagroup-WArsip.warsip-macbook`), or build the installers locally and attach them to the release:
 >
 > ```bash
 > npm run desktop:build:mac:local                                   # → release/WArsip-<version>-mac-{arm64,x64}.dmg
-> gh release upload v1.1.7 release/WArsip-1.1.7-mac-*.dmg* --clobber --repo ayalnagroup/WArsip
+> gh release upload v1.1.8 release/WArsip-1.1.8-mac-*.dmg* --clobber --repo ayalnagroup/WArsip
 > ```
+>
+> - Once a hosted macOS runner becomes available (payment method / billing enabled on the account), switch the matrix entry back to `os: macos-15` and the self-hosted runner can be removed.
 
 ---
 
