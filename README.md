@@ -1,12 +1,26 @@
-# WArsip
+<div align="center">
+  <img src="desktop/build/icon.png" alt="WArsip Logo" width="120" height="120" />
+  <h1>WArsip</h1>
+  <p>Secure, multi-company digital archiving platform with web dashboard, WhatsApp bot, and desktop apps.</p>
 
-> A local document & media archive management system that integrates directly with **WhatsApp Web (QR scan)**, complete with a `tree`-style folder visualization inspired by the macOS/Linux `tree` command and an analytics dashboard built around the **Neutral Elegance** theme.
+  <p>
+    <a href="https://github.com/ayalnagroup/WArsip/actions">
+      <img src="https://github.com/ayalnagroup/WArsip/actions/workflows/release-desktop.yml/badge.svg" alt="CI Status" />
+    </a>
+    <a href="https://github.com/ayalnagroup/WArsip/releases/latest">
+      <img src="https://img.shields.io/github/v/release/ayalnagroup/WArsip?color=orange" alt="Latest Release" />
+    </a>
+    <a href="LICENSE">
+      <img src="https://img.shields.io/github/license/ayalnagroup/WArsip?color=blue" alt="License" />
+    </a>
+  </p>
+</div>
+
+---
 
 **React (Vite) · Fastify · Baileys · Socket.IO · MySQL · FastAPI**
 
 Frontend `localhost:8888` · Backend `localhost:3333` · Python service `localhost:4444`
-
----
 
 ## Latest Updates
 
