@@ -7,6 +7,7 @@ import { RealtimeProvider } from './context/RealtimeContext';
 import { AdminRoute, ProtectedRoute } from './components/layout/ProtectedRoute';
 import { AppShell } from './components/layout/AppShell';
 import { AttributionLayer } from './components/layout/AttributionLayer';
+import { UpdateNotification } from './components/layout/UpdateNotification';
 import { PageLoader } from './components/ui/PageLoader';
 import LoginPage from './pages/Login.jsx';
 import NotFoundPage from './pages/NotFound.jsx';
@@ -31,6 +32,8 @@ export default function App() {
           <AuthProvider>
             <RealtimeProvider>
               <AttributionLayer />
+              {/* Notifikasi pembaruan desktop — no-op di build web (tanpa preload Electron). */}
+              <UpdateNotification />
               <Suspense fallback={<PageLoader label="Memuat halaman…" />}>
                 <Routes>
                   <Route path="/login" element={<LoginPage />} />

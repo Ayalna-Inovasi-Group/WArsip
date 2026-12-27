@@ -677,7 +677,7 @@ WArsip is also available as a native desktop app (Electron) for **macOS (`.dmg`)
 
 ### Download
 
-1. Open the **[GitHub Releases](https://github.com/alifibn/WArsip/releases)** page and pick the latest release (currently **`v1.1.4`**).
+1. Open the **[GitHub Releases](https://github.com/alifibn/WArsip/releases)** page and pick the latest release (currently **`v1.1.5`**).
 2. Download the installer for your platform:
    - macOS (Apple Silicon / Intel): `WArsip-<version>-mac-arm64.dmg` or `WArsip-<version>-mac-x64.dmg`
    - Windows (x64): `WArsip-Setup-<version>.exe`
@@ -711,6 +711,17 @@ Notes:
 - The Python microservice (thumbnails/metadata) is optional; Local Mode works without it.
 - The desktop build is completely separate from the web build: `frontend/` still builds to `dist/` with the production base path, and `backend/` is unchanged for browser deployments.
 
+### Automatic Update Notifications
+
+The Electron app checks the **GitHub Releases API** (`/repos/alifibn/WArsip/releases/latest`) to tell you when a newer installer has been published:
+
+- **When it runs**: once, 5 seconds after the app finishes loading, then every **6 hours** (nothing slows down startup). You can also trigger it any time from the native menu **Help → Check for Updates…**; if you are already up to date you get *"Anda sudah menggunakan versi terbaru (v1.1.5)"*.
+- **Version comparison**: the release `tag_name` (`v1.1.5` → `1.1.5`) is compared against `app.getVersion()` with proper **semver** rules (major/minor/patch + prerelease).
+- **Asset detection**: the installer matching your OS is picked from the release `assets` — `.dmg` for macOS (arm64/x64 aware) and `.exe` for Windows — and the release page (`html_url`) is used as a fallback when no asset matches.
+- **In-app modal (Neutral Elegance, Light/Dark, Lexend)**: title *"Pembaruan WArsip Tersedia"*, a `v1.1.4 → v1.1.5` version badge, a release-notes summary, the primary **Unduh Pembaruan** button (opens the installer link in your default browser via `shell.openExternal`) and the secondary **Nanti saja** button (stores the dismissed version in `sessionStorage`, so it will not nag again during the same session).
+- **Offline / rate-limited**: automatic checks fail **silently** — no error dialogs, no interruption.
+- **macOS note**: if a security warning appears after installing, run `xattr -cr /Applications/WArsip.app`.
+
 ### Build from source
 
 ```bash
@@ -722,7 +733,7 @@ npm run desktop:build:mac    # → release/*.dmg
 npm run desktop:build:win    # → release/*.exe (run on Windows)
 ```
 
-Releases are automated: pushing a version tag (`v1.0.0`, `v1.1.4`, …) triggers `.github/workflows/release-desktop.yml`, which builds both platforms (`macos-15` for `.dmg`, `windows-latest` for `.exe`) in parallel and uploads every installer to a **single GitHub Release** page.
+Releases are automated: pushing a version tag (`v1.0.0`, `v1.1.5`, …) triggers `.github/workflows/release-desktop.yml`, which builds both platforms (`macos-15` for `.dmg`, `windows-latest` for `.exe`) in parallel and uploads every installer to a **single GitHub Release** page.
 
 ---
 

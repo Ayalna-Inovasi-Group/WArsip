@@ -1,6 +1,6 @@
 {
   "name": "warsip-backend",
-  "version": "1.1.4",
+  "version": "1.1.5",
   "private": true,
   "type": "module",
   "description": "WArsip backend — Fastify API, Baileys WhatsApp bot, MySQL archive manager",

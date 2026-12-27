@@ -32,11 +32,21 @@ import {
   waitForBackend,
 } from './lib/backend.js';
 import { startLocalServer } from './lib/localServer.js';
+import {
+  RELEASES_PAGE_URL,
+  checkForUpdate,
+  summarizeReleaseNotes,
+} from './lib/updater.js';
 
 const APP_TITLE = 'WArsip';
 const DESKTOP_DIR = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(DESKTOP_DIR, '..');
 const DB_NAME_PATTERN = /^[A-Za-z0-9_$]{1,64}$/;
+
+// Pemeriksaan pembaruan: tunda agar startup tetap cepat, lalu ulangi tiap 6 jam.
+const UPDATE_CHECK_DELAY_MS = 5000;
+const UPDATE_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
+const UPDATE_CACHE_TTL_MS = 10 * 60 * 1000;
 
 const state = {
   config: null,
@@ -48,6 +58,11 @@ const state = {
   backendPort: 0,
   appOrigin: null,
   loadingErrorPage: false,
+  updateCheckTimer: null,
+  updateCheckDelay: null,
+  updateInfo: null,
+  updateListenerReady: false,
+  updateCache: { at: 0, result: null },
 };
 
 /* ------------------------------------------------------------------ */
@@ -142,6 +157,142 @@ function sanitizeLocalInput(payload = {}) {
 }
 
 /* ------------------------------------------------------------------ */
+/* Pemeriksa pembaruan (GitHub Releases)                               */
+/* ------------------------------------------------------------------ */
+
+function showUpToDateDialog(version) {
+  dialog.showMessageBox({
+    type: 'info',
+    title: `${APP_TITLE} — Periksa Pembaruan`,
+    message: `Anda sudah menggunakan versi terbaru (v${version})`,
+    detail: 'WArsip akan memberi tahu Anda secara otomatis saat pembaruan berikutnya tersedia.',
+    buttons: ['Tutup'],
+    noLink: true,
+  });
+}
+
+function showUpdateCheckErrorDialog(message) {
+  dialog
+    .showMessageBox({
+      type: 'warning',
+      title: `${APP_TITLE} — Periksa Pembaruan`,
+      message: 'Tidak dapat memeriksa pembaruan',
+      detail: `${message || 'Permintaan ke GitHub gagal.'}\n\nPeriksa koneksi internet Anda, atau buka halaman rilis secara manual.`,
+      buttons: ['Tutup', 'Buka Halaman Rilis'],
+      defaultId: 0,
+      cancelId: 0,
+      noLink: true,
+    })
+    .then(({ response }) => {
+      if (response === 1) openExternalSafe(RELEASES_PAGE_URL);
+    });
+}
+
+/** Kirim info pembaruan ke halaman aplikasi (bila jendela utama siap). */
+function sendUpdateAvailable(info) {
+  const win = state.mainWindow;
+  if (!win || win.isDestroyed()) return false;
+  try {
+    win.webContents.send('updater:update-available', info);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Dialog native (fallback bila halaman aplikasi belum siap menerima event). */
+function showUpdateAvailableDialog(info) {
+  const notes = summarizeReleaseNotes(info.releaseNotes);
+  dialog
+    .showMessageBox({
+      type: 'info',
+      title: `${APP_TITLE} — Pembaruan Tersedia`,
+      message: `Pembaruan WArsip Tersedia (v${info.currentVersion} → v${info.latestVersion})`,
+      detail: notes || 'Installer terbaru sudah dapat diunduh dari halaman rilis.',
+      buttons: ['Unduh Pembaruan', 'Nanti saja'],
+      defaultId: 0,
+      cancelId: 1,
+      noLink: true,
+    })
+    .then(({ response }) => {
+      if (response === 0) openExternalSafe(info.downloadUrl || info.releaseUrl);
+    });
+}
+
+/**
+ * Cek pembaruan ke GitHub Releases API.
+ *  - `manual: false` → gagal jaringan / rate-limit ditangani diam-diam (tanpa dialog).
+ *  - `manual: true`  → dialog info "sudah versi terbaru" atau peringatan bila gagal.
+ */
+async function runUpdateCheck({ manual = false } = {}) {
+  const cacheFresh = state.updateCache.result && Date.now() - state.updateCache.at < UPDATE_CACHE_TTL_MS;
+  if (!manual && cacheFresh) return state.updateCache.result;
+
+  try {
+    const result = await checkForUpdate({
+      currentVersion: app.getVersion(),
+      platform: process.platform,
+      arch: process.arch,
+    });
+
+    if (result.updateAvailable) {
+      const info = {
+        currentVersion: result.currentVersion,
+        latestVersion: result.latestVersion,
+        releaseNotes: result.releaseNotes || '',
+        publishedAt: result.publishedAt || null,
+        downloadUrl: result.downloadUrl || result.releaseUrl,
+        assetName: result.assetName || null,
+        releaseUrl: result.releaseUrl,
+      };
+      const isNewRelease = !state.updateInfo || state.updateInfo.latestVersion !== info.latestVersion;
+      state.updateInfo = info;
+      const payload = { ok: true, status: 'update-available', info };
+      state.updateCache = { at: Date.now(), result: payload };
+      if (isNewRelease || manual) {
+        const delivered = state.updateListenerReady && sendUpdateAvailable(info);
+        if (!delivered && manual) showUpdateAvailableDialog(info);
+      }
+      return payload;
+    }
+
+    state.updateInfo = null;
+    const payload = {
+      ok: true,
+      status: 'up-to-date',
+      info: { currentVersion: result.currentVersion, latestVersion: result.latestVersion },
+    };
+    state.updateCache = { at: Date.now(), result: payload };
+    if (manual) showUpToDateDialog(result.currentVersion);
+    return payload;
+  } catch (error) {
+    const payload = { ok: false, status: 'error', error: error?.message || 'Gagal memeriksa pembaruan.' };
+    state.updateCache = { at: Date.now(), result: payload };
+    if (manual) showUpdateCheckErrorDialog(payload.error);
+    return payload;
+  }
+}
+
+/** Cek otomatis: sekali 5 detik setelah aplikasi siap, lalu berulang tiap 6 jam. */
+function scheduleUpdateChecks() {
+  stopUpdateChecks();
+  state.updateCheckDelay = setTimeout(() => {
+    state.updateCheckDelay = null;
+    runUpdateCheck().catch(() => {});
+  }, UPDATE_CHECK_DELAY_MS);
+  state.updateCheckTimer = setInterval(() => {
+    runUpdateCheck().catch(() => {});
+  }, UPDATE_CHECK_INTERVAL_MS);
+}
+
+function stopUpdateChecks() {
+  if (state.updateCheckDelay) clearTimeout(state.updateCheckDelay);
+  if (state.updateCheckTimer) clearInterval(state.updateCheckTimer);
+  state.updateCheckDelay = null;
+  state.updateCheckTimer = null;
+}
+
+/* ------------------------------------------------------------------ */
 /* Jendela                                                             */
 /* ------------------------------------------------------------------ */
 
@@ -228,6 +379,11 @@ function createMainWindow() {
     if (allowed) return;
     event.preventDefault();
     openExternalSafe(url);
+  });
+
+  // Setiap navigasi baru, halaman belum tentu memasang listener pembaruan lagi.
+  win.webContents.on('did-start-loading', () => {
+    state.updateListenerReady = false;
   });
 
   win.webContents.on('did-fail-load', (_event, errorCode, errorDescription, validatedURL, isMainFrame) => {
@@ -582,8 +738,15 @@ function buildMenu() {
     {
       label: 'Help',
       submenu: [
+        {
+          label: 'Periksa Pembaruan…',
+          click: () => {
+            runUpdateCheck({ manual: true }).catch(() => {});
+          },
+        },
+        { type: 'separator' },
         { label: `Tentang ${APP_TITLE}`, click: showAboutDialog },
-        { label: 'Buka Halaman Rilis', click: () => openExternalSafe('https://github.com/alifibn/WArsip/releases') },
+        { label: 'Buka Halaman Rilis', click: () => openExternalSafe(RELEASES_PAGE_URL) },
         ...(isMac ? [] : [{ type: 'separator' }, { role: 'quit', label: 'Keluar' }]),
       ],
     },
@@ -714,6 +877,18 @@ function registerIpc() {
     openSetupWindow();
     return true;
   });
+
+  // Pemeriksa pembaruan: pemicu manual dari UI (tanpa dialog native) & buka tautan unduhan.
+  ipcMain.on('updater:ready', () => {
+    state.updateListenerReady = true;
+  });
+
+  ipcMain.handle('updater:check', async (_event, options) => runUpdateCheck({ manual: Boolean(options?.manual) }));
+
+  ipcMain.handle('updater:open-external', (_event, url) => {
+    openExternalSafe(url);
+    return true;
+  });
 }
 
 /* ------------------------------------------------------------------ */
@@ -749,6 +924,9 @@ if (!gotSingleInstanceLock) {
     createSplashWindow();
     await bootstrap();
 
+    // Pemeriksa pembaruan: mulai setelah aplikasi selesai dimuat (tidak memperlambat startup).
+    scheduleUpdateChecks();
+
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) {
         bootstrap().catch(() => {});
@@ -761,6 +939,7 @@ if (!gotSingleInstanceLock) {
   });
 
   app.on('before-quit', () => {
+    stopUpdateChecks();
     teardownLocalStack();
   });
 
