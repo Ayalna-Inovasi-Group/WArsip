@@ -1,0 +1,25 @@
+name: Runner Probe (temporary)
+
+# Temporary diagnostic workflow — checks which GitHub-hosted macOS runner labels
+# can actually be acquired for this repository. Deleted after the probe.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    name: Probe ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-13, macos-14, macos-15, macos-26, macos-latest, ubuntu-latest]
+    steps:
+      - name: Show runner image
+        run: |
+          echo "runner=${{ matrix.os }}"
+          uname -a
+          sw_vers || true
