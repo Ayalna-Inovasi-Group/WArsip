@@ -748,6 +748,13 @@ npm run desktop:build:win         # → release/*.exe (run on Windows)
 Releases are automated: pushing a version tag (`v1.0.0`, `v1.1.7`, …) triggers `.github/workflows/release-desktop.yml`, which builds both platforms (`macos-15` for `.dmg`, `windows-latest` for `.exe`) in parallel and uploads every installer to a **single GitHub Release** page. Release notes in this workflow are written in English so the notes shown inside the app update dialog stay consistent for every user.
 
 > **CI note:** the jobs are skipped instantly (*"The job was not started because your account is locked due to a billing issue"*) when the GitHub account owning the repository has an unresolved billing problem. Fix it under **GitHub → Settings → Billing and plans**; the repository itself being public does not lift an account-level lock.
+>
+> **macOS runner note:** GitHub-hosted macOS runners are not always acquirable for repositories owned by a personal account — the `macOS installer (.dmg)` job then stays *queued* with no runner and is cancelled after 15 minutes, while the Windows job succeeds. In that case build the `.dmg` locally and attach it to the same release:
+>
+> ```bash
+> npm run desktop:build:mac:local                                   # → release/WArsip-<version>-mac-{arm64,x64}.dmg
+> gh release upload v1.1.7 release/WArsip-1.1.7-mac-*.dmg* --clobber --repo ayalnagroup/WArsip
+> ```
 
 ---
 
